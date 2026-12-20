@@ -73,6 +73,22 @@ and preview channels. They live in the TV provider, behind `TvContract.WatchNext
   YouTube's "personalised" row and Spotify's single row (podcast episodes, unchanged over a day) to be generic
   rather than their accounts' picks; the TV has two YouTube and two Spotify accounts. Posters were `https://`
   apart from two `content://` and two `android.resource://`.
+- **Seen on a SEI Robotics KP1** (Android 14, `SEI700BKP`), a probe holding `READ_TV_LISTINGS` and querying
+  without a selection: no Watch Next rows at all, so a Continue watching row on this set only fills when an app
+  starts publishing. Preview programs held 87 to 181 rows depending on the day - Prime Video 32, the stock
+  TV browser (`com.internet.tvbrowser`) 25, Netflix 15, Spotify 15, and SmartTube up to 94 on a day it had
+  launched (publishers come and go: the same probe saw no SmartTube channels earlier). Every poster was
+  `https://`. Netflix publishes two channels (`ch 7` and `ch 21`, both named "Netflix").
+
+## Rows built into the launcher (this fork)
+
+`continue_watching` in `config.xml` or a theme turns the same reads into rows on the home screen itself -
+the Continue watching row plus one row per non-empty preview channel, under the dock, each card opening the
+`intent_uri` the app published. It needs `READ_TV_LISTINGS` granted (Home asks once; `pm grant
+com.gathin.tvhome android.permission.READ_TV_LISTINGS` does it by hand) and the launcher's `INTERNET`
+permission to fetch `https://` poster art - the launcher's only network use, only while the key is on.
+Upstream's no-network rule is why the key defaults to `false`; leave it off and the launcher stays fully
+offline, and `tests/test_launcher_no_network.py` is the gate this fork knowingly breaks.
 
 Source: `createSqlParams()` in `packages/providers/TvProvider/src/com/android/providers/tv/TvProvider.java`
 (AOSP) holds the `READ_TV_LISTINGS` and `searchable` logic; both permissions are defined in that

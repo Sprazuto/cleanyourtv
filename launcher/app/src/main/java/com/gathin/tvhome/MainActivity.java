@@ -202,6 +202,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView raceKicker, raceHeadline, raceSessions, raceWhen;
     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
     private GameDay gameDay;
+    /** continue_watching: the content rows under the dock, or null when the key is off. */
+    private ContentRows contentRows;
+    /** READ_TV_LISTINGS was already asked for in this process: the dialog does not repeat until it is. */
+    private boolean listingsAsked;
+    private static final int REQ_LISTINGS = 91;
     private View raceBar;
     private LinearLayout racePager;
     private long rotationStart;
@@ -685,7 +690,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         ((GridLayoutManager) grid.getLayoutManager()).setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-            @Override public int getSpanSize(int position) { return !singleRow && adapter != null && adapter.isLibraryAt(position) ? COLUMNS : 1; }
+            @Override public int getSpanSize(int position) { return !singleRow && adapter != null && adapter.fullSpanAt(position) ? COLUMNS : 1; }
         });
         grid.setHasFixedSize(true);
         grid.setItemAnimator(null);
@@ -710,6 +715,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     AnimationUtils.loadAnimation(this, R.anim.tile_enter), 0.06f));
         }
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
+        contentRows = ContentRows.create(this, cfg, handler, this);
+        if (contentRows != null) {
+            contentRows.setAdapter(adapter);
+            adapter.setRowSource(contentRows);
+        }
         dockApps = cfg.dockApps;
         fillDockLeavesSlots = !cfg.fillDock;
         Order savedOrder = Order.load(Order.file(this));
@@ -750,7 +760,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         @Override
                         public void onGlobalLayout() {
                             grid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                            int pos = Math.max(0, Math.min(lastFocused, adapter.appCount() - 1));
+                            int pos = Math.max(0, Math.min(lastFocused, adapter.lastTilePosition()));
                             RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
                             View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
                             if (card != null && card.isFocused()) onTileFocused(pos, card);
@@ -933,7 +943,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                 // Back to the dock tile Up came from, not wherever the focus finder lands.
-                focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                focusTile(singleRow ? lastFocused : adapter.columnAt(lastFocused));
                 return true;
             }
             int firstButton = btnInputs.getVisibility() == View.VISIBLE ? R.id.btnInputs : firstTopButton().getId();
@@ -1096,6 +1106,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
         if (gameDay != null && !stopped) gameDay.read();
+        if (contentRows != null && !stopped) contentRows.read();
         grid.scrollToPosition(0);
         lastFocused = 0;
         lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
@@ -1161,7 +1172,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updatePanel();
         // Back from an app opened from its tile, focus is still on that tile, so the cinematic "Last opened" line kept
         // the time from before this launch ("2 days ago" right after opening it). Refresh it.
-        if (cinematic && heroMeta != null && lastFocused >= 0 && lastFocused < adapter.appCount()) updateHeroMeta(lastFocused);
+        if (cinematic && heroMeta != null && lastFocused >= 0 && lastFocused <= adapter.lastTilePosition()) updateHeroMeta(lastFocused);
         // The network and Inputs pills keep their state while Home is in the background, and callbacks update them
         // when the network or the inputs change, so this refresh only catches anything missed. Its binder calls
         // (about 7 ms on a TCL C755, most of it WifiManager.getConnectionInfo) would hold up the first frame back
@@ -1175,6 +1186,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
+        if (contentRows != null) {
+            contentRows.start();
+            askListingsPermission();
+        }
         sky.update();
         wallpaperPlayer.start();
         handler.postDelayed(minuteTick, MINUTE_MS);
@@ -1233,8 +1248,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     private void reloadApps(boolean animate, boolean rebuild, boolean entrance) {
         cancelPendingFocusScroll();
-        RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(adapter.appCount());
-        final boolean restoreLibrary = adapter.isLibraryAt(adapter.appCount()) && footer != null
+        RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(adapter.libraryPosition());
+        final boolean restoreLibrary = adapter.isLibraryAt(adapter.libraryPosition()) && footer != null
                 && footer.itemView.findViewById(R.id.btnLibrary) != null
                 && footer.itemView.findViewById(R.id.btnLibrary).hasFocus();
         // Capture the app before rebinding can move focus and overwrite its key.
@@ -1264,7 +1279,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             // A package change must not steal focus from a top button or the Inputs popup.
             int pos = adapter.positionOf(returnKey);
-            lastFocused = Math.max(0, Math.min(pos >= 0 ? pos : returnSlot, adapter.appCount() - 1));
+            lastFocused = Math.max(0, Math.min(pos >= 0 ? pos : returnSlot, adapter.lastTilePosition()));
             lastFocusedKey = adapter.keyAt(lastFocused);
             if (pos < 0) hideHero();
             // A newly installed app may have brought a card with it.
@@ -1361,6 +1376,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
         stopStats();
         if (gameDay != null) gameDay.stop();
+        if (contentRows != null) contentRows.stop();
         handler.removeCallbacks(turnTick);
         if (lamp != null) lamp.stop();
         cancelPendingFocusScroll();
@@ -1399,6 +1415,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // process in the foreground; never blank the screen the owner is looking at.
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
         adapter.clear();
+        if (contentRows != null) contentRows.trimMemory();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.
         grid.setAdapter(null);
@@ -1423,7 +1440,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** Hides the glass when focus leaves the tiles (added in onCreate, removed in onDestroy). */
     private final ViewTreeObserver.OnGlobalFocusChangeListener glassFocusListener = (oldF, newF) -> {
-        boolean onTile = newF != null && newF.getId() == R.id.card;
+        boolean onTile = newF != null && (newF.getId() == R.id.card || newF.getId() == R.id.content_card);
         if (!onTile) hideGlass();
     };
 
@@ -1444,6 +1461,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
+        if (contentRows != null) contentRows.shutdown();
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
         if (waitingForStorage) {
@@ -1509,7 +1527,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
                 && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
             int position = focusedTilePosition();
-            if (position >= 0 && position < adapter.appCount()
+            if (position >= 0 && position <= adapter.lastTilePosition()
                     && !getPackageName().equals(adapter.packageAt(position))) {
                 if (RemoteKeys.menuReleased(event.getAction(), event.getFlags())) {
                     onTileLongPress(position, getCurrentFocus());
@@ -1934,7 +1952,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             springX.animateToFinalPosition(x - glassScrollShiftX);
             springY.animateToFinalPosition(y - glassScrollShift);
         }
-        View item = (View) card.getParent();
+        // The grid item this card belongs to: a tile's item view directly, a row's item view for a
+        // continue_watching card, which lives one RecyclerView deeper inside it.
+        View item = card;
+        while (item.getParent() != grid && item.getParent() instanceof View) item = (View) item.getParent();
         if (dockRow && (singleRow || position < COLUMNS)) {
             // Dock: park it at the bottom of the screen and show the top shelf for this app. In a single row
             // every tile is in the dock's row, which never scrolls vertically.
@@ -1961,7 +1982,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Refits the glass to the focused holder once the grid layout and tile dimensions settle. */
     private void refitGlass() {
         if (isDestroyed() || adapter.appCount() == 0 || libraryFocusPending) return;
-        int pos = Math.max(0, Math.min(lastFocused, adapter.appCount() - 1));
+        int pos = Math.max(0, Math.min(lastFocused, adapter.lastTilePosition()));
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
         View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
         if (card == null || card.getWidth() <= 0 || !card.isFocused()) return;
@@ -2535,25 +2556,42 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // escapes up into the top bar. Mid-row moves fall through to the default focus search.
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-            if (forward && position == adapter.focusablePosition(count - 1) && adapter.isLibraryAt(count)) {
+            if (forward && position == adapter.focusablePosition(adapter.lastTilePosition())
+                    && adapter.isLibraryAt(adapter.getItemCount() - 1)) {
                 focusLibrary();
                 return true;
             }
+            // Tile-column math runs on the items index: the row block shifts adapter positions below it.
+            int tilePos = position - (position >= adapter.firstTileBelowRows() ? adapter.rowCount() : 0);
             // In the dock, the last app is the row's end: the empty slots after it take no focus.
-            int rowCount = position < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
-            return GridNavigation.atHorizontalEdge(position, rowCount, COLUMNS,
+            int rowCount = tilePos < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
+            return GridNavigation.atHorizontalEdge(tilePos, rowCount, COLUMNS,
                     rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < COLUMNS) return false;          // dock row: let focus move to the top bar
-            target = position - COLUMNS;
-        } else {
-            int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
-            if (position >= lastRowStart) {
-                if (adapter.isLibraryAt(count)) focusLibrary();
+            if (position < adapter.rowBase()) return false;   // dock row: let focus move to the top bar
+            // The row block spans one adapter position per grid row: the tile just below it has the
+            // last row above it, everything lower has the tile COLUMNS back.
+            if (position < adapter.firstTileBelowRows() + COLUMNS && adapter.rowCount() > 0) {
+                focusContentRow(adapter.firstTileBelowRows() - 1, position - adapter.firstTileBelowRows());
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
                 return true;
             }
-            target = Math.min(position + COLUMNS, count - 1);
+            target = position - COLUMNS;
+        } else {
+            // The last tile row has nothing under it: stay (or drop into the App library row).
+            int lastRowStart = adapter.firstTileBelowRows() + ((count - 1) / COLUMNS) * COLUMNS;
+            if (position >= lastRowStart) {
+                if (adapter.isLibraryAt(adapter.getItemCount() - 1)) focusLibrary();
+                return true;
+            }
+            // From the dock, Down lands on the first content row when there is one.
+            if (position < adapter.rowBase() && adapter.rowCount() > 0) {
+                focusContentRow(adapter.rowBase(), position);
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
+                return true;
+            }
+            target = position + COLUMNS;
         }
         focusTile(target);
         // The default focus search clicks for Left/Right; Up/Down are handled here, so click for them too.
@@ -2703,13 +2741,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     @Override public void onLibraryUp() {
         if (adapter.appCount() == 0) { firstTopButton().requestFocus(); return; }
-        int lastRow = ((adapter.appCount() - 1) / COLUMNS) * COLUMNS;
-        focusTile(Math.min(lastRow + lastFocused % COLUMNS, adapter.appCount() - 1));
+        int last = adapter.lastTilePosition();
+        int lastRow = last - (adapter.appCount() - 1) % COLUMNS;
+        focusTile(Math.min(lastRow + adapter.columnAt(lastFocused), last));
     }
 
     private void focusLibrary() {
         cancelPendingFocusScroll();
-        int position = adapter.appCount();
+        int position = adapter.libraryPosition();
         if (!adapter.isLibraryAt(position)) return;
         RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(position);
         if (holder != null) {
@@ -2724,8 +2763,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             grid.scrollToPosition(position);
             grid.post(() -> {
                 if (appLibrary != null || !hasWindowFocus()) return;
-                RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(adapter.appCount());
-                if (footer != null && adapter.isLibraryAt(adapter.appCount())
+                RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(position);
+                if (footer != null && adapter.isLibraryAt(position)
                         && footer.itemView.findViewById(R.id.btnLibrary).requestFocus()) libraryFocusPending = false;
             });
             return;
@@ -2761,7 +2800,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             else firstTopButton().requestFocus();
             return;
         }
-        final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.appCount() - 1)));
+        final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.lastTilePosition())));
+        if (adapter.isRowAt(pos)) {
+            focusContentRow(pos, 0);
+            return;
+        }
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
         if (vh != null) {
             View card = vh.itemView.findViewById(R.id.card);
@@ -2793,6 +2836,92 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         };
         grid.addOnScrollListener(pendingFocusScroll);
         grid.smoothScrollToPosition(pos);
+    }
+
+    // ---- content rows (continue_watching) ---------------------------------------------------------
+
+    /**
+     * READ_TV_LISTINGS, asked once per process while the key is on. Without the grant the rows stay
+     * empty; on the owner's TV build-and-install's adb grants it instead of this dialog.
+     */
+    private void askListingsPermission() {
+        if (listingsAsked
+                || checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED) return;
+        listingsAsked = true;
+        requestPermissions(new String[]{"android.permission.READ_TV_LISTINGS"}, REQ_LISTINGS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                           @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_LISTINGS && contentRows != null) contentRows.read();
+    }
+
+    /** A content card took focus: the same glass fit as a tile, and focus remembers the row. */
+    @Override
+    public void onContentCardFocused(int rowPosition, View card) {
+        onTileFocused(rowPosition, card);
+    }
+
+    /**
+     * Up/Down on a content card: between rows, or out to the dock and the tile grid. Left/Right and
+     * the row's own ends are the card adapter's (ContentRows); focus does not wrap out of a row.
+     */
+    @Override
+    public boolean onContentCardKey(int rowPosition, int cardIndex, int keyCode) {
+        int base = adapter.rowBase();
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            if (rowPosition > base) {
+                focusContentRow(rowPosition - 1, cardIndex);
+            } else {
+                // The top row sits under the dock: up returns to a dock slot by the card's column.
+                focusTile(adapter.focusablePosition(Math.min(cardIndex, adapter.dockSlots() - 1)));
+            }
+            grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (rowPosition + 1 < base + adapter.rowCount()) {
+                focusContentRow(rowPosition + 1, cardIndex);
+            } else {
+                int column = Math.min(cardIndex, COLUMNS - 1);
+                int last = adapter.lastTilePosition();
+                if (last >= adapter.firstTileBelowRows()) {
+                    focusTile(Math.min(adapter.firstTileBelowRows() + column, last));
+                }
+            }
+            grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Focus the card `cardIndex` of the row item at `rowPos`, scrolling it on screen first when needed:
+     * the same scroll-then-focus dance as focusTile, one RecyclerView deeper.
+     */
+    private void focusContentRow(final int rowPos, final int cardIndex) {
+        if (contentRows == null) return;
+        cancelPendingFocusScroll();
+        RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(rowPos);
+        if (vh != null) {
+            contentRows.focusCard(vh, cardIndex);
+            return;
+        }
+        pendingFocusScroll = new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState != RecyclerView.SCROLL_STATE_IDLE) return;
+                rv.removeOnScrollListener(this);
+                if (pendingFocusScroll != this) return;
+                pendingFocusScroll = null;
+                RecyclerView.ViewHolder h = rv.findViewHolderForAdapterPosition(rowPos);
+                if (h != null && contentRows != null) contentRows.focusCard(h, cardIndex);
+            }
+        };
+        grid.addOnScrollListener(pendingFocusScroll);
+        grid.smoothScrollToPosition(rowPos);
     }
 
     // ---- top bar ---------------------------------------------------------------------------------
@@ -3879,7 +4008,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 holdOkFired = false;
                 handler.removeCallbacks(holdOkTimer);
                 holdOkPosition = reordering || openPopup != null || cardPrompt != null ? -1 : focusedTilePosition();
-                holdOkKey = holdOkPosition < 0 || holdOkPosition >= adapter.appCount() ? null : adapter.keyAt(holdOkPosition);
+                holdOkKey = holdOkPosition < 0 || holdOkPosition > adapter.lastTilePosition() ? null : adapter.keyAt(holdOkPosition);
                 if (holdOkKey == null) {
                     holdOkDown = -1;
                     return false;
@@ -3927,7 +4056,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         holdOkFired = true;
         if (openPopup != null || reordering) return;   // View's own long click got there first
         int position = holdOkPosition;
-        if (position < 0 || position >= adapter.appCount() || position != focusedTilePosition()) return;
+        if (position < 0 || position > adapter.lastTilePosition() || position != focusedTilePosition()) return;
         // Same slot is not enough: tiles may have been rebuilt during the hold, so the app must match too.
         if (!holdOkKey.equals(adapter.keyAt(position))) return;
         View card = getCurrentFocus();

@@ -23,6 +23,7 @@
     <string name="offline">אין חיבור לרשת</string>
     <string name="not_available">לא זמין בטלוויזיה זו</string>
     <string name="cant_open">לא ניתן לפתוח את %1$s</string>
+    <string name="continue_watching">להמשך צפייה</string>
     <string name="date_format">EEEE  d בMMMM</string>
     <string name="shamsi_month_farvardin">פרוורדין</string>
     <string name="shamsi_month_ordibehesht">אורדיבהשת</string>

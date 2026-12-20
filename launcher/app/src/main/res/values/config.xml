@@ -490,6 +490,14 @@
          label, caption and glow colour, once you answer Show on the prompt. false: never look for cards or ask. -->
     <bool name="module_cards">true</bool>
 
+    <!-- Content rows under the dock (docs/watch-next.md): the Continue watching row the TV's apps publish
+         plus one row per preview channel, laid out like the stock Google TV home. true reads
+         TvContract.WatchNextPrograms and PreviewPrograms: it declares READ_TV_LISTINGS (a runtime
+         permission - grant it with pm grant or answer the dialog Home shows once) and INTERNET, which
+         the launcher otherwise keeps off on purpose: it is used only to fetch the https poster art the
+         apps publish. A fork that wants the launcher fully offline leaves this false, the default. -->
+    <bool name="continue_watching">false</bool>
+
     <!-- Reduced motion: for TVs whose GPU cannot keep up (MediaTek MT5895 on Android 10 is the known case).
          true keeps the GPU drawing path but calms the movement and draws far fewer frames: the highlight
          slides with no bounce and settles within 5 frames, every animation lasts 90 ms or less, names, top
