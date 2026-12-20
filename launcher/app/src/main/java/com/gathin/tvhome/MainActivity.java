@@ -18,6 +18,7 @@ import android.content.pm.ChangedPackages;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -79,7 +80,11 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDate;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -217,6 +222,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private long rotationStart;
     private long lastEndedRead;
     private final Runnable turnTick = this::updatePanel;
+    /** home_glance kind=chip: the pinned strip of always-on pills under the clock. */
+    private LinearLayout glanceStrip;
+    /** The column under the chips: the hero card (kind=hero) over the panel (kind=panel, game_day, F1). */
+    private View glanceArea;
+    private View glanceHero;
+    private LinearLayout heroPager;
+    /** The hero card's two stacked panes; heroFlip picks which one is in front. */
+    private View heroPaneA, heroPaneB;
+    private boolean heroFlip;
+    /** Which hero turn the front pane shows; -1 while the card is hidden. */
+    private int heroIndex = -1;
+    /** What the chip strip shows, so a refresh that changes nothing does not rebuild it. */
+    private String chipKey = "";
+    /** hero_image URIs already set on each pane's icon, so a reload that matches does not refetch. */
+    private String heroIconTagA = "";
+    private String heroIconTagB = "";
+    /** hero_image decodes: off the main thread, one at a time. */
+    private final ExecutorService imageIo = Executors.newSingleThreadExecutor();
     /** config.xml show_stats, overridable by a theme. Off: the line is gone and nothing is read. */
     private boolean showStats;
     /** config.xml inputs_connected_only: the Inputs menu lists only connected inputs, the rest behind "More inputs". */
@@ -608,6 +631,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         raceWhen = findViewById(R.id.raceWhen);
         raceBar = findViewById(R.id.raceBar);
         racePager = findViewById(R.id.racePager);
+        glanceArea = findViewById(R.id.glanceArea);
+        glanceStrip = findViewById(R.id.glanceStrip);
+        glanceHero = findViewById(R.id.glanceHero);
+        heroPager = findViewById(R.id.heroPager);
+        heroPaneA = findViewById(R.id.heroPaneA);
+        heroPaneB = findViewById(R.id.heroPaneB);
+        heroPaneB.setAlpha(0f);
         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
         for (String pkg : cfg.homeGlance) {
             GameDay glance = GameDay.create(this, pkg, handler, this::updatePanel, true);
@@ -813,18 +843,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
 
-        // game_day: the panel above the dock rides up with the cards instead of being covered by them, and fades
-        // out by the time it reaches the clock. The grid's own offset is read, so a jump (Home, a restored focus)
-        // lands right too.
+        // game_day / home_glance: the glance column above the dock rides up with the cards instead of being
+        // covered by them, and fades out by the time it reaches the clock. The chip strip stays pinned; the
+        // grid's own offset is read, so a jump (Home, a restored focus) lands right too.
         if (gameDay != null || !glances.isEmpty()) {
             View clockBlock = findViewById(R.id.leftBlock);
             grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                     int shift = rv.canScrollVertically(-1) ? rv.computeVerticalScrollOffset() : 0;
-                    racePanel.setTranslationY(-shift);
-                    int room = Math.max(1, racePanel.getTop() - clockBlock.getBottom());
-                    racePanel.setAlpha(Math.max(0f, 1f - shift / (float) room));
+                    glanceArea.setTranslationY(-shift);
+                    int room = Math.max(1, glanceArea.getTop() - clockBlock.getBottom());
+                    glanceArea.setAlpha(Math.max(0f, 1f - shift / (float) room));
                 }
             });
         }
@@ -1482,6 +1512,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
         for (GameDay glance : glances) glance.shutdown();
+        imageIo.shutdownNow();
         if (contentRows != null) contentRows.shutdown();
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
@@ -3049,12 +3080,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * drawn as today.
      */
     private void updatePanel() {
+        long now = System.currentTimeMillis();
         if (gameDay == null && glances.isEmpty()) {
+            updateChips(Collections.emptyList(), now);
+            updateHero(Collections.emptyList(), now, GameDay.TURN_DEFAULT);
             updateRace();
             return;
         }
         handler.removeCallbacks(turnTick);
-        long now = System.currentTimeMillis();
         List<GameDay> sources = new ArrayList<>(glances.size() + 1);
         if (gameDay != null) sources.add(gameDay);
         sources.addAll(glances);
@@ -3078,12 +3111,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         RaceWeekend.State f1 = raceCalendar.isEmpty() ? null : RaceWeekend.at(raceCalendar, java.time.Instant.ofEpochMilli(now));
-        List<GameDay.Turn> turns = GameDay.merge(games, f1, now);
+        // The provider's rows land in three places: chip pills stay pinned, hero rows rotate in the big card,
+        // and the rest keep the panel's rotation (game_day, timeless home_glance rows, the F1 weekend).
+        List<GameDay.Turn> chips = new ArrayList<>();
+        List<GameDay.Turn> heroes = new ArrayList<>();
+        List<GameDay.Turn> turns = new ArrayList<>();
+        for (GameDay.Turn t : GameDay.merge(games, f1, now)) {
+            if (t.kind == GameDay.KIND_CHIP) chips.add(t);
+            else if (t.kind == GameDay.KIND_HERO) heroes.add(t);
+            else turns.add(t);
+        }
+        updateChips(chips, now);
+        updateHero(heroes, now, seconds);
+        long since = SystemClock.elapsedRealtime() - rotationStart;
         if (turns.isEmpty()) {
             racePanel.setVisibility(View.GONE);
+            if (heroes.size() > 1 && !stopped) {
+                handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
+            }
             return;
         }
-        long since = SystemClock.elapsedRealtime() - rotationStart;
         int on = GameDay.current(turns.size(), since, seconds);
         GameDay.Turn t = turns.get(on);
         if (t.f1) {
@@ -3121,7 +3168,213 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setVisibility(View.VISIBLE);
         }
         showPager(turns.size(), on);
-        if (turns.size() > 1 && !stopped) handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
+        if (turns.size() + heroes.size() > 1 && !stopped) {
+            handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
+        }
+    }
+
+    /** kind=chip: every row is a small always-on pill — an accent dot (or its hero_image) and one line. */
+    private void updateChips(List<GameDay.Turn> chips, long now) {
+        List<String> texts = new ArrayList<>(chips.size());
+        StringBuilder key = new StringBuilder();
+        for (GameDay.Turn t : chips) {
+            String text = chipText(t, now);
+            texts.add(text);
+            key.append(t.colour).append('|').append(t.heroImage).append('|').append(text).append('\n');
+        }
+        setTopMargin(glanceArea, chips.isEmpty() ? 158 : 198);
+        if (chips.isEmpty()) {
+            chipKey = "";
+            glanceStrip.removeAllViews();
+            glanceStrip.setVisibility(View.GONE);
+            return;
+        }
+        glanceStrip.setVisibility(View.VISIBLE);
+        if (key.toString().equals(chipKey)) return;
+        chipKey = key.toString();
+        glanceStrip.removeAllViews();
+        for (int i = 0; i < chips.size(); i++) {
+            View chip = chipView(chips.get(i), texts.get(i));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(Math.round(10 * density));
+            glanceStrip.addView(chip, lp);
+        }
+    }
+
+    /** Moves the hero/panel column down when chips are showing, and back when they are not. */
+    private void setTopMargin(View v, int topDp) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+        int top = Math.round(topDp * density);
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            v.setLayoutParams(lp);
+        }
+    }
+
+    /** One chip's line: the provider's text as it stands, or the countdown a timed row counts. */
+    private String chipText(GameDay.Turn t, long now) {
+        String word = t.word.isEmpty() ? t.topLine : t.word;
+        if (t.timeless || GameDay.live(t, now)) return word;
+        String in = RaceWeekend.countdown(getResources(), GameDay.until(t, now));
+        return word.isEmpty() ? in : getString(R.string.race_next, word, in);
+    }
+
+    private View chipView(GameDay.Turn t, String text) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(Math.round(14 * density), Math.round(7 * density),
+                Math.round(16 * density), Math.round(7 * density));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(28 * density);
+        pill.setColor(0xB31D1F26);
+        pill.setStroke(Math.max(1, Math.round(density)), 0x42FFFFFF);
+        chip.setBackground(pill);
+        if (!t.heroImage.isEmpty()) {
+            ImageView icon = new ImageView(this);
+            int size = Math.round(17 * density);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMarginEnd(Math.round(8 * density));
+            chip.addView(icon, lp);
+            loadIcon(icon, t.heroImage);
+        } else {
+            View dot = new View(this);
+            GradientDrawable oval = new GradientDrawable();
+            oval.setShape(GradientDrawable.OVAL);
+            oval.setColor(t.colour);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    Math.round(8 * density), Math.round(8 * density));
+            lp.setMarginEnd(Math.round(9 * density));
+            chip.addView(dot, lp);
+        }
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setSingleLine(true);
+        label.setTextColor(0xF2FFFFFF);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        label.setTypeface(UiFont.get(this, R.string.font_medium));
+        chip.addView(label);
+        return chip;
+    }
+
+    /** kind=hero: the big frosted card rotates through its turns, crossfading between the two panes. */
+    private void updateHero(List<GameDay.Turn> heroes, long now, int seconds) {
+        if (heroes.isEmpty()) {
+            heroIndex = -1;
+            heroPager.setVisibility(View.GONE);
+            glanceHero.setVisibility(View.GONE);
+            return;
+        }
+        long since = SystemClock.elapsedRealtime() - rotationStart;
+        int on = GameDay.current(heroes.size(), since, seconds);
+        GameDay.Turn t = heroes.get(on);
+        glanceHero.setVisibility(View.VISIBLE);
+        if (on != heroIndex) {
+            // A new turn: fill the back pane and crossfade it in (an instant swap under reduced_motion).
+            View back = heroFlip ? heroPaneA : heroPaneB;
+            renderHeroPane(back, t, now);
+            if (heroIndex < 0 || reducedMotion || !animations) {
+                back.setAlpha(1f);
+                (heroFlip ? heroPaneB : heroPaneA).setAlpha(0f);
+                heroFlip = !heroFlip;
+            } else {
+                View front = heroFlip ? heroPaneB : heroPaneA;
+                back.animate().alpha(1f).setDuration(320).start();
+                front.animate().alpha(0f).setDuration(320).start();
+                heroFlip = !heroFlip;
+            }
+            heroIndex = on;
+        } else {
+            // Same turn, fresher text (a countdown ticking, a re-fetched headline): no crossfade.
+            renderHeroPane(heroFlip ? heroPaneB : heroPaneA, t, now);
+        }
+        showHeroPager(heroes.size(), on);
+    }
+
+    private void renderHeroPane(View pane, GameDay.Turn t, long now) {
+        TextView kicker = pane.findViewById(R.id.heroKicker);
+        TextView title = pane.findViewById(R.id.heroTitle);
+        TextView body = pane.findViewById(R.id.heroBody);
+        ImageView icon = pane.findViewById(R.id.heroIcon);
+        kicker.setText(t.topLine);
+        kicker.setTextColor(0xB3FFFFFF | (t.colour & 0xFFFFFF));
+        kicker.setVisibility(t.topLine.isEmpty() ? View.GONE : View.VISIBLE);
+        String head = !t.heroTitle.isEmpty() ? t.heroTitle : t.word;
+        if (head.isEmpty() && !t.timeless) {
+            head = GameDay.live(t, now) ? getString(R.string.game_live)
+                    : RaceWeekend.countdown(getResources(), GameDay.until(t, now));
+        }
+        title.setText(head);
+        if (t.heroBody.isEmpty()) {
+            body.setVisibility(View.GONE);
+        } else {
+            body.setText(t.heroBody);
+            body.setVisibility(View.VISIBLE);
+        }
+        if (t.heroImage.isEmpty()) {
+            icon.setVisibility(View.GONE);
+            icon.setImageDrawable(null);
+        } else {
+            icon.setVisibility(View.VISIBLE);
+            loadIcon(icon, t.heroImage);
+        }
+    }
+
+    /** One dot per hero turn, the one on screen bright; none for a single turn. */
+    private void showHeroPager(int count, int on) {
+        if (count < 2) {
+            heroPager.setVisibility(View.GONE);
+            return;
+        }
+        if (heroPager.getChildCount() != count) {
+            heroPager.removeAllViews();
+            int size = Math.round(5 * density);
+            for (int k = 0; k < count; k++) {
+                View dot = new View(this);
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL);
+                d.setColor(0xFFFFFFFF);
+                dot.setBackground(d);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+                lp.setMarginEnd(size);
+                heroPager.addView(dot, lp);
+            }
+        }
+        for (int k = 0; k < count; k++) heroPager.getChildAt(k).setAlpha(k == on ? 0.9f : 0.3f);
+        heroPager.setVisibility(View.VISIBLE);
+    }
+
+    /** A hero_image or chip icon: a small bitmap the provider serves over its own content URI. */
+    private void loadIcon(ImageView view, String uri) {
+        if (uri.equals(view.getTag())) return;
+        view.setTag(uri);
+        try {
+            imageIo.execute(() -> {
+                Bitmap bmp = decodeIcon(uri);
+                handler.post(() -> {
+                    if (uri.equals(view.getTag())) view.setImageBitmap(bmp);
+                });
+            });
+        } catch (RejectedExecutionException shutDown) {
+            // Home is being destroyed.
+        }
+    }
+
+    private Bitmap decodeIcon(String uri) {
+        try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
+            if (in == null) return null;
+            Bitmap bmp = BitmapFactory.decodeStream(in);
+            if (bmp != null && bmp.getWidth() > 256) {
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp, 256,
+                        bmp.getHeight() * 256 / bmp.getWidth(), true);
+                bmp.recycle();
+                return scaled;
+            }
+            return bmp;
+        } catch (RuntimeException | IOException e) {
+            return null;
+        }
     }
 
     /** 13dp beside the F1 kicker; the full height of the top line and start time on a game turn. */

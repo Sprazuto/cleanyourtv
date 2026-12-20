@@ -31,7 +31,11 @@ import java.util.concurrent.RejectedExecutionException;
 final class GameDay {
     static final String META = "com.gathin.tvhome.games";
     static final int TURN_DEFAULT = 30;
-    private static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar", "turn_seconds"};
+    static final int KIND_PANEL = 0;
+    static final int KIND_CHIP = 1;
+    static final int KIND_HERO = 2;
+    private static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar",
+            "turn_seconds", "kind", "hero_title", "hero_body", "hero_image"};
 
     private final Context ctx;
     private final Uri uri;
@@ -119,8 +123,10 @@ final class GameDay {
                 List<Object[]> rows = new ArrayList<>();
                 try (Cursor c = ctx.getContentResolver().query(uri, COLUMNS, null, null, null)) {
                     while (c != null && c.moveToNext()) {
-                        rows.add(new Object[] {c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getInt(4),
-                                c.getString(5), c.getInt(6)});
+                        // Columns are read by name, not position: older providers answer only the first seven.
+                        rows.add(new Object[] {str(c, "top_line"), str(c, "word"), lng(c, "start_ms"),
+                                lng(c, "end_ms"), num(c, "colour"), str(c, "calendar"), num(c, "turn_seconds"),
+                                str(c, "kind"), str(c, "hero_title"), str(c, "hero_body"), str(c, "hero_image")});
                     }
                 } catch (RuntimeException gone) {
                     // Uninstalled or crashed mid-query: keep what is on screen.
@@ -137,6 +143,23 @@ final class GameDay {
         } catch (RejectedExecutionException shutDown) {
             // Home is being destroyed.
         }
+    }
+
+    /** Column reads that survive a provider which does not ship the newer columns. */
+    private static String str(Cursor c, String name) {
+        int i = c.getColumnIndex(name);
+        return i < 0 || c.isNull(i) ? null : c.getString(i);
+    }
+
+    private static Long lng(Cursor c, String name) {
+        int i = c.getColumnIndex(name);
+        // NULL in the column reads as 0, as getLong on the old fixed columns did.
+        return i < 0 ? null : (c.isNull(i) ? 0L : c.getLong(i));
+    }
+
+    private static Integer num(Cursor c, String name) {
+        int i = c.getColumnIndex(name);
+        return i < 0 || c.isNull(i) ? null : c.getInt(i);
     }
 
     List<Turn> turns() {
@@ -165,12 +188,19 @@ final class GameDay {
             long end = r[3] instanceof Number ? ((Number) r[3]).longValue() : -1;
             String word = r[1] instanceof String ? (String) r[1] : "";
             int colour = r[4] instanceof Number ? ((Number) r[4]).intValue() : 0xFFFFFFFF;
+            // Optional extras: kind ("chip" or "hero"; anything else stays a panel row) and the hero fields.
+            int kind = r.length > 7 && "chip".equals(r[7]) ? KIND_CHIP
+                    : r.length > 7 && "hero".equals(r[7]) ? KIND_HERO : KIND_PANEL;
+            String heroTitle = r.length > 8 && r[8] instanceof String ? (String) r[8] : "";
+            String heroBody = r.length > 9 && r[9] instanceof String ? (String) r[9] : "";
+            String heroImage = r.length > 10 && r[10] instanceof String ? (String) r[10] : "";
             if (start == 0 && end == 0) {
-                if (staticOk) out.add(Turn.timeless((String) r[0], word, colour));
+                if (staticOk) out.add(Turn.timeless((String) r[0], word, colour, kind, heroTitle, heroBody,
+                        heroImage));
                 continue;
             }
             if (start < 0 || end <= start) continue;
-            out.add(new Turn((String) r[0], word, start, end, colour));
+            out.add(new Turn((String) r[0], word, start, end, colour, kind, heroTitle, heroBody, heroImage));
         }
         return out;
     }
@@ -195,17 +225,24 @@ final class GameDay {
         final boolean f1;
         /** A home_glance row with no times: static text, never dropped and never "live". */
         final boolean timeless;
+        /** KIND_PANEL (the rotating line), KIND_CHIP (always-on pill) or KIND_HERO (the big card). */
+        final int kind;
+        /** The hero card's big line ({@link #word} when absent), its detail text, and an image URI to draw. */
+        final String heroTitle;
+        final String heroBody;
+        final String heroImage;
 
         Turn(String topLine, String word, long startMs, long endMs, int colour) {
-            this(topLine, word, startMs, endMs, colour, false, false);
+            this(topLine, word, startMs, endMs, colour, false, false, KIND_PANEL, "", "", "");
         }
 
-        private Turn(String topLine, String word, long startMs, long endMs, int colour, boolean f1) {
-            this(topLine, word, startMs, endMs, colour, f1, false);
+        Turn(String topLine, String word, long startMs, long endMs, int colour, int kind, String heroTitle,
+                String heroBody, String heroImage) {
+            this(topLine, word, startMs, endMs, colour, false, false, kind, heroTitle, heroBody, heroImage);
         }
 
         private Turn(String topLine, String word, long startMs, long endMs, int colour, boolean f1,
-                boolean timeless) {
+                boolean timeless, int kind, String heroTitle, String heroBody, String heroImage) {
             this.topLine = topLine;
             this.word = word;
             this.startMs = startMs;
@@ -213,10 +250,23 @@ final class GameDay {
             this.colour = colour;
             this.f1 = f1;
             this.timeless = timeless;
+            this.kind = kind;
+            this.heroTitle = heroTitle;
+            this.heroBody = heroBody;
+            this.heroImage = heroImage;
         }
 
         static Turn timeless(String topLine, String word, int colour) {
-            return new Turn(topLine, word, 0, 0, colour, false, true);
+            return new Turn(topLine, word, 0, 0, colour, false, true, KIND_PANEL, "", "", "");
+        }
+
+        static Turn timeless(String topLine, String word, int colour, int kind, String heroTitle,
+                String heroBody, String heroImage) {
+            return new Turn(topLine, word, 0, 0, colour, false, true, kind, heroTitle, heroBody, heroImage);
+        }
+
+        static Turn f1(long startMs) {
+            return new Turn("", "", startMs, Long.MAX_VALUE, 0, true, false, KIND_PANEL, "", "", "");
         }
     }
 
@@ -232,7 +282,7 @@ final class GameDay {
         }
         if (f1 != null) {
             long key = f1.live == null && f1.next != null ? f1.next.start.toEpochMilli() : nowMs;
-            out.add(new Turn("", "", key, Long.MAX_VALUE, 0, true));
+            out.add(Turn.f1(key));
         }
         Collections.sort(out, Comparator.comparingLong(t -> t.startMs));
         return out;

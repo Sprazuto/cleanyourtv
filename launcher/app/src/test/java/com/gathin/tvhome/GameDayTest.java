@@ -182,4 +182,25 @@ public class GameDayTest {
     @Test public void durationHelperMatchesTheCountdown() {
         assertEquals(Duration.ofMinutes(125), GameDay.until(game("Game", 125 * 60_000L, HOUR), NOW.toEpochMilli()));
     }
+
+    @Test public void kindAndHeroColumnsParseOrDefault() {
+        List<Object[]> rows = Arrays.asList(
+                new Object[] {"Bandung", "28°", 0L, 0L, 0xFF42A5F5, "weather", 10, "chip", "", "",
+                        "content://x/img/w3.png"},
+                new Object[] {"Cuaca · Bandung", "", 0L, 0L, 0xFF42A5F5, "weather", 10, "hero",
+                        "28°C · Cerah", "Hari ini 24–31°", "content://x/img/w3.png"},
+                new Object[] {"Headline", "Berita", 0L, 0L, 0, "news", 10, "panel", "", "", ""},
+                // A row from an older provider: no extras at all stays a panel row.
+                new Object[] {"Old", "Row", 0L, 0L, 0, "old", 10});
+        List<GameDay.Turn> t = GameDay.fromRows(rows, true);
+        assertEquals(4, t.size());
+        assertEquals(GameDay.KIND_CHIP, t.get(0).kind);
+        assertEquals("content://x/img/w3.png", t.get(0).heroImage);
+        assertEquals(GameDay.KIND_HERO, t.get(1).kind);
+        assertEquals("28°C · Cerah", t.get(1).heroTitle);
+        assertEquals("Hari ini 24–31°", t.get(1).heroBody);
+        assertEquals(GameDay.KIND_PANEL, t.get(2).kind);
+        assertEquals(GameDay.KIND_PANEL, t.get(3).kind);
+        assertEquals("", t.get(3).heroTitle);
+    }
 }

@@ -30,11 +30,12 @@
         android:layout_height="match_parent"
         android:alpha="0" />
 
-    <!-- Race-weekend panel (a theme's race_calendar, see RaceWeekend): in the free space under the clock,
-         shown only from shortly before a weekend's first session until the race is over. Updated once a
-         minute with the clock, never animated. -->
+    <!-- The glance column under the clock: the hero card (home_glance kind=hero) over the race-weekend panel
+         (a theme's race_calendar, see RaceWeekend; also game_day and kind=panel rows). The whole column rides
+         up with the scrolling cards and fades, as the bare panel did before. Children are gone until a
+         provider publishes rows, so it collapses to nothing. -->
     <LinearLayout
-        android:id="@+id/racePanel"
+        android:id="@+id/glanceArea"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|left"
@@ -42,8 +43,43 @@
         android:layout_marginTop="158dp"
         android:orientation="vertical"
         android:focusable="false"
-        android:importantForAccessibility="no"
-        android:visibility="gone">
+        android:importantForAccessibility="no">
+
+        <!-- home_glance kind=hero: one big frosted card, its two stacked panes crossfading as the turns rotate. -->
+        <FrameLayout
+            android:id="@+id/glanceHero"
+            android:layout_width="430dp"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/glass_panel"
+            android:visibility="gone">
+
+            <include
+                android:id="@+id/heroPaneA"
+                layout="@layout/glance_hero_pane" />
+
+            <include
+                android:id="@+id/heroPaneB"
+                layout="@layout/glance_hero_pane" />
+
+            <!-- One dot per hero turn, the one on screen bright. -->
+            <LinearLayout
+                android:id="@+id/heroPager"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="24dp"
+                android:layout_marginBottom="14dp"
+                android:orientation="horizontal"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/racePanel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -121,6 +157,7 @@
             android:layout_marginTop="12dp"
             android:orientation="horizontal"
             android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Cinematic top shelf: darkens the edge behind the shelf and the lower half, so the text and the
@@ -423,6 +460,20 @@
                 android:descendantFocusability="afterDescendants" />
         </FrameLayout>
     </LinearLayout>
+
+    <!-- home_glance kind=chip: small always-on pills, pinned under the clock. Drawn over the rows so riding
+         content slides under them; they never rotate and never take the remote. -->
+    <LinearLayout
+        android:id="@+id/glanceStrip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|left"
+        android:layout_marginStart="60dp"
+        android:layout_marginTop="152dp"
+        android:orientation="horizontal"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
 
     <!-- The single floating glass highlight that springs between tiles. -->
     <com.gathin.tvhome.GlassView

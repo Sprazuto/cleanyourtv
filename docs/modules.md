@@ -143,6 +143,10 @@ the `game_day` key (`config.xml` or a theme); there is no card prompt for it.
    | `colour` | integer | ARGB of the short bar. |
    | `calendar` | text | Where the row came from; not shown. |
    | `turn_seconds` | integer | Seconds per turn, 10 to 120; anything else means 30. Read from the first row. |
+   | `kind` | text | Optional: `chip` pins the row as an always-on pill under the clock, `hero` rotates it in the big card. Anything else (or a missing column) is the rotating panel line. |
+   | `hero_title` | text | Optional: the hero card's big line; `word` is used when empty. |
+   | `hero_body` | text | Optional: the hero card's detail line under the title. |
+   | `hero_image` | text | Optional: a `content://` URI the provider serves through `openFile`; Home draws it as the chip's or hero's icon. Grant the caller read access (for example `grantUriPermission` in `query`, with `android:grantUriPermissions="true"` on the provider). |
 
    An empty cursor hides the panel. Keep it to what Home shows anyway: the provider is exported without a
    permission, so it must hold no links, accounts or other private data.
@@ -159,5 +163,11 @@ the `com.gathin.tvhome.games` meta-data, `content://<authority>/turns`, the same
 a row whose `start_ms` and `end_ms` are both `0` is timeless, and Home shows `top_line` over `word` as static
 text instead of a countdown. A row with only one of the two times is still skipped, and `game_day` providers
 never need timeless rows.
+
+Four further optional columns shape where a `home_glance` row lands: `kind` is `chip` for an always-on pill
+under the clock, `hero` for the large rotating card, or anything else for the small rotating panel; hero rows
+take `hero_title` and `hero_body` as their two lines, and `hero_image` gives a chip or hero an icon (a
+`content://` URI the provider serves). Chip rows keep their timing: a `chip` with `start_ms`/`end_ms` still
+counts down, shows "Live" between them, and is dropped after `end_ms`.
 
 The [Home Glance](../addons/README.md) add-on implements this for weather, prayer times and headlines.

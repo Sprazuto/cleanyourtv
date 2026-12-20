@@ -1,7 +1,7 @@
 """The game_day contract in docs/modules.md is read on every side that implements it.
 
 docs/modules.md hands an app one contract: a `meta-data` named `com.gathin.tvhome.games` whose value is
-the authority of a read-only provider, a query on `content://<authority>/turns`, and seven columns
+the authority of a read-only provider, a query on `content://<authority>/turns`, and eleven columns
 answered by name - the launcher passes them as the projection, so a column renamed on one side comes
 back as a null column on the TV rather than as an error anywhere. Three files carry that contract in
 this tree: the page, `GameDay.java` (COLUMNS, META, the `turns` path, TURN_DEFAULT and the 10-120
@@ -215,9 +215,9 @@ class TheContractTest(unittest.TestCase):
                          f"addons/game-day's settings allow {addon} and the launcher keeps {launcher}: the "
                          "add-on's own settings screen offers a turn length Home ignores")
 
-    def test_the_columns_are_seven_and_have_no_duplicate(self):
+    def test_the_columns_are_eleven_and_have_no_duplicate(self):
         asked = columns_of(self.game_day)
-        self.assertEqual(7, len(asked), f"GameDay.java asks for {len(asked)} columns: {asked}")
+        self.assertEqual(11, len(asked), f"GameDay.java asks for {len(asked)} columns: {asked}")
         self.assertEqual(len(asked), len(set(asked)),
                          f"GameDay.COLUMNS names a column twice: {asked}")
 
