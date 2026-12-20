@@ -44,7 +44,8 @@
         <provider
             android:name=".GlanceProvider"
             android:authorities="io.github.sprazuto.homeglance.turns"
-            android:exported="true" />
+            android:exported="true"
+            android:grantUriPermissions="true" />
 
         <!-- The periodic refresh, in case Home was off when a cache went stale. -->
         <service

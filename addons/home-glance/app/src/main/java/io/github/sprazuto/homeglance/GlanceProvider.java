@@ -7,6 +7,8 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 
+import java.util.List;
+
 /**
  * The glance rows for the Clean Your TV launcher's home_glance panel (docs/modules.md). Read-only and exported
  * without a permission: it holds only what Home shows anyway. Rows without times (weather, headlines) carry
@@ -15,7 +17,8 @@ import android.net.Uri;
 public final class GlanceProvider extends ContentProvider {
     static final String AUTHORITY = "io.github.sprazuto.homeglance.turns";
     static final Uri TURNS = Uri.parse("content://" + AUTHORITY + "/turns");
-    static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar", "turn_seconds"};
+    static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar",
+            "turn_seconds", "kind", "hero_title", "hero_body", "hero_image"};
 
     static void changed(Context ctx) {
         ctx.getContentResolver().notifyChange(TURNS, null);
@@ -37,12 +40,32 @@ public final class GlanceProvider extends ContentProvider {
         long now = System.currentTimeMillis();
         int seconds = repo.turnSeconds();
         MatrixCursor c = new MatrixCursor(COLUMNS);
+        String caller = getCallingPackage();
         for (Repository.Turn t : repo.turns(now)) {
-            c.addRow(new Object[] {t.topLine, t.word, t.startMs, t.endMs, t.colour, t.source, seconds});
+            c.addRow(new Object[] {t.topLine, t.word, t.startMs, t.endMs, t.colour, t.source, seconds,
+                    t.kind, t.heroTitle, t.heroBody, t.heroImage});
+            if (caller != null && !t.heroImage.isEmpty()) {
+                ctx.grantUriPermission(caller, Uri.parse(t.heroImage),
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
         }
         c.setNotificationUri(ctx.getContentResolver(), TURNS);
         Background.refresh(ctx);
         return c;
+    }
+
+    /** The small PNG icons rows point at through hero_image; everything else refuses. */
+    @Override
+    public android.os.ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
+        List<String> path = uri.getPathSegments();
+        Context ctx = getContext();
+        if (ctx == null || path.size() != 2 || !"img".equals(path.get(0))
+                || !path.get(1).endsWith(".png") || path.get(1).contains("..")) {
+            throw new java.io.FileNotFoundException(String.valueOf(uri));
+        }
+        return android.os.ParcelFileDescriptor.open(
+                new java.io.File(new java.io.File(ctx.getFilesDir(), "icons"), path.get(1)),
+                android.os.ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override

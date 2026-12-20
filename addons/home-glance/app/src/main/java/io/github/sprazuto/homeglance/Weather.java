@@ -5,6 +5,9 @@ import org.json.JSONObject;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Locale;
 
 /**
@@ -25,7 +28,9 @@ final class Weather {
     static String forecastUrl(double lat, double lon) {
         return String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,weather_code&timezone=auto", lat, lon);
+                        + "&current=temperature_2m,weather_code"
+                        + "&daily=temperature_2m_max,temperature_2m_min&forecast_days=3"
+                        + "&timezone=auto", lat, lon);
     }
 
     /** The first result's position, or null when the name matched nothing. */
@@ -50,6 +55,67 @@ final class Weather {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** "28°" — the chip's compact temperature. */
+    static String temp(String json) {
+        try {
+            JSONObject current = new JSONObject(json).optJSONObject("current");
+            if (current == null) return "";
+            return (int) Math.round(current.getDouble("temperature_2m")) + "°";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** The current WMO weather code, or -1. */
+    static int code(String json) {
+        try {
+            JSONObject current = new JSONObject(json).optJSONObject("current");
+            return current == null ? -1 : current.optInt("weather_code", -1);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** "Hari ini 24–31° · Besok 23–30° · Rabu 22–29°" — the hero card's three-day line. */
+    static String days(String json, ZoneId zone) {
+        try {
+            JSONObject daily = new JSONObject(json).optJSONObject("daily");
+            if (daily == null) return "";
+            JSONArray days = daily.optJSONArray("time");
+            JSONArray highs = daily.optJSONArray("temperature_2m_max");
+            JSONArray lows = daily.optJSONArray("temperature_2m_min");
+            if (days == null || highs == null || lows == null) return "";
+            StringBuilder out = new StringBuilder();
+            int count = Math.min(3, Math.min(days.length(), Math.min(highs.length(), lows.length())));
+            LocalDate today = LocalDate.ofInstant(Instant.now(), zone);
+            for (int i = 0; i < count; i++) {
+                LocalDate day = LocalDate.parse(days.getString(i));
+                if (out.length() > 0) out.append(" · ");
+                out.append(day.equals(today) ? "Hari ini"
+                        : day.equals(today.plusDays(1)) ? "Besok" : DAY_NAMES[day.getDayOfWeek().getValue() - 1]);
+                out.append(' ').append(Math.round((float) lows.getDouble(i)))
+                        .append('–').append(Math.round((float) highs.getDouble(i))).append('°');
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static final String[] DAY_NAMES = {"Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"};
+
+    /** An emoji for the row's icon, by WMO code. */
+    static String emoji(int code) {
+        if (code == 0 || code == 1) return "☀️";
+        if (code == 2) return "⛅";
+        if (code == 3) return "☁️";
+        if (code == 45 || code == 48) return "🌫️";
+        if (code >= 95) return "⛈️";
+        if (code >= 71 && code <= 77 || code == 85 || code == 86) return "🌨️";
+        if (code >= 51 || code == 80 || code == 81 || code == 82) return "🌧️";
+        return "🌡️";
     }
 
     /** WMO weather codes, in Indonesian; the handful the API can send. */

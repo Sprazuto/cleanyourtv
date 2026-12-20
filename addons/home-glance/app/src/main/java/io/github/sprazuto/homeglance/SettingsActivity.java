@@ -71,10 +71,17 @@ public final class SettingsActivity extends Activity {
             row.setTextSize(16);
             row.setPadding(16, 12, 16, 12);
             row.setBackgroundResource(R.drawable.row);
-            String text = t.startMs == 0
-                    ? t.topLine + "  ·  " + t.word
-                    : t.topLine + "  ·  " + t.word + "  "
-                            + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(t.startMs));
+            String text;
+            if ("hero".equals(t.kind)) {
+                text = "HERO  " + t.topLine + "  ·  " + t.heroTitle
+                        + (t.heroBody.isEmpty() ? "" : " — " + t.heroBody);
+            } else {
+                String tag = "chip".equals(t.kind) ? "CHIP  " : "";
+                text = t.startMs == 0
+                        ? tag + t.topLine + "  ·  " + t.word
+                        : tag + t.topLine + "  ·  " + t.word + "  "
+                                + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(t.startMs));
+            }
             row.setText(text);
             list.addView(row);
         }

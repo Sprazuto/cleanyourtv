@@ -84,4 +84,59 @@ final class Prayer {
         }
         return null;
     }
+
+    /** "12 Dzulqa'dah 1447" — the Hijri date a timings answer carries, or null. */
+    static String hijri(String json) {
+        try {
+            JSONObject hijri = new JSONObject(json).optJSONObject("data");
+            hijri = hijri == null ? null : hijri.optJSONObject("date");
+            hijri = hijri == null ? null : hijri.optJSONObject("hijri");
+            if (hijri == null) return null;
+            JSONObject month = hijri.optJSONObject("month");
+            String name = month == null ? "" : month.optString("en", "");
+            if (name.isEmpty()) return null;
+            return hijri.optString("day") + " " + name + " " + hijri.optString("year");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * "Subuh 04.35 · Dzuhur 11.47 · Ashar 14.51 · Maghrib 17.58 · Isya 19.12" — today's full list for the
+     * hero card, with tomorrow's Subuh added when that is the prayer being counted down.
+     */
+    static String schedule(Map<String, String> today, Map<String, String> tomorrow, String nextName) {
+        StringBuilder out = new StringBuilder();
+        appendAll(out, today);
+        if ("Subuh".equals(nextName) && tomorrow != null && !tomorrow.isEmpty()) {
+            String fajr = tomorrow.values().iterator().next();
+            if (out.length() > 0) out.append(" · ");
+            out.append("besok ").append(dot(fajr));
+        }
+        return out.toString();
+    }
+
+    private static void appendAll(StringBuilder out, Map<String, String> timings) {
+        if (timings == null) return;
+        for (Map.Entry<String, String> e : timings.entrySet()) {
+            if (out.length() > 0) out.append(" · ");
+            out.append(NAMES.get(e.getKey())).append(' ').append(dot(e.getValue()));
+        }
+    }
+
+    private static String dot(String hhmm) {
+        return hhmm.replace(':', '.');
+    }
+
+    /** An emoji for the row's icon, by prayer name. */
+    static String emoji(String name) {
+        switch (name) {
+            case "Subuh": return "🌅";
+            case "Dzuhur": return "☀️";
+            case "Ashar": return "🌤️";
+            case "Maghrib": return "🌇";
+            case "Isya": return "🌙";
+            default: return "🕌";
+        }
+    }
 }

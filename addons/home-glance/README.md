@@ -5,17 +5,19 @@ The app is only a fetcher plus a read-only provider; the launcher reads the rows
 
 ## What Home shows
 
-The panel under the clock rotates through one row per source:
+Two always-on **chips** sit under the clock — the current temperature and a countdown to the next prayer —
+and a large **hero card** rotates beside them:
 
-- **Weather** — "Bandung · 26°C · Berawan", a blue bar. Current conditions from
+- **Weather** — a chip reading "28°", and a hero with the current conditions plus a three-day forecast.
   [Open-Meteo](https://open-meteo.com/) (free, no key), refreshed at most every 45 minutes.
-- **Prayer times** — "Sholat berikutnya · Ashar in 1h 20m", a green bar that counts down to the next prayer.
-  Timings from [Aladhan](https://aladhan.com/prayer-times-api), method 20 (Kemenag), fetched for today and
-  tomorrow at most every 12 hours.
-- **Headlines** — the top story of each feed, a grey bar: Antara News, CNN Indonesia and The Verge by default,
-  refreshed at most every 30 minutes.
+- **Prayer times** — a chip counting down to the next prayer, a Hijri-date chip, and a hero listing today's
+  five times. Timings from [Aladhan](https://aladhan.com/prayer-times-api), method 20 (Kemenag), fetched for
+  today and tomorrow at most every 12 hours.
+- **Headlines** — one hero per feed with its top two stories: Antara News, CNN Indonesia and The Verge by
+  default, refreshed at most every 30 minutes.
 
-Rows without a time (weather, headlines) show as rotating static text; the prayer row counts down.
+Chips stay pinned; heroes crossfade every `turn_seconds`. The prayer chip still counts down and drops once
+its time passes.
 
 ## Turn it on
 
@@ -64,6 +66,8 @@ shows: no links, no accounts, no location beyond the city name the owner typed.
 ## Protocol
 
 The provider answers `content://io.github.sprazuto.homeglance.turns/turns` with the columns
-`top_line, word, start_ms, end_ms, colour, calendar, turn_seconds` — the same contract as `game_day`
-(`docs/modules.md`), plus `home_glance`'s extension: `start_ms` and `end_ms` of `0` mean a timeless row shown
-as static text.
+`top_line, word, start_ms, end_ms, colour, calendar, turn_seconds, kind, hero_title, hero_body, hero_image` —
+the same contract as `game_day` (`docs/modules.md`), plus `home_glance`'s extensions: `start_ms` and `end_ms`
+of `0` mean a timeless row shown as static text, `kind` pins a row as a chip or rotates it through the hero
+card, and `hero_image` is a `content://` URI served through `openFile` (`/img/<name>.png`, the emoji icons the
+app renders into `files/icons/`).

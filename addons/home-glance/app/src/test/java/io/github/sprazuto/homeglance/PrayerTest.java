@@ -70,4 +70,33 @@ public class PrayerTest {
         assertTrue(url.contains("country=Indonesia"));
         assertTrue(url.contains("method=20"));
     }
+
+    private static final String WITH_HIJRI = "{\"data\":{\"timings\":{\"Fajr\":\"04:35\"},"
+            + "\"date\":{\"hijri\":{\"day\":\"12\",\"month\":{\"en\":\"Jumādá al-ūlá\"},\"year\":\"1448\"}}}}";
+
+    @Test public void hijriReadsDayMonthYear() {
+        assertEquals("12 Jumādá al-ūlá 1448", Prayer.hijri(WITH_HIJRI));
+        assertNull(Prayer.hijri(DAY));
+        assertNull(Prayer.hijri("{}"));
+    }
+
+    @Test public void scheduleListsToday() {
+        Map<String, String> t = Prayer.timings(DAY);
+        assertEquals("Subuh 04.35 · Dzuhur 11.52 · Ashar 15.14 · Maghrib 17.47 · Isya 18.57",
+                Prayer.schedule(t, null, "Dzuhur"));
+    }
+
+    @Test public void scheduleAddsTomorrowSubuhWhenItIsNext() {
+        Map<String, String> t = Prayer.timings(DAY);
+        Map<String, String> tomorrow = new LinkedHashMap<>(t);
+        tomorrow.put("Fajr", "04:36");
+        String line = Prayer.schedule(t, tomorrow, "Subuh");
+        assertTrue(line.endsWith("besok 04.36"));
+    }
+
+    @Test public void emojiFollowsThePrayer() {
+        assertEquals("🌅", Prayer.emoji("Subuh"));
+        assertEquals("🌙", Prayer.emoji("Isya"));
+        assertEquals("🕌", Prayer.emoji("other"));
+    }
 }

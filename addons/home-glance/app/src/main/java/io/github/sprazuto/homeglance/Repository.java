@@ -11,6 +11,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -76,43 +77,89 @@ final class Repository {
         final long endMs;
         final int colour;
         final String source;
+        /** "chip" (the always-on pills), "hero" (the big card) or "panel" (the rotating line). */
+        final String kind;
+        final String heroTitle;
+        final String heroBody;
+        /** An icon the launcher draws, served by the provider at content://<authority>/img/<name>. */
+        final String heroImage;
 
         Turn(String topLine, String word, long startMs, long endMs, int colour, String source) {
+            this(topLine, word, startMs, endMs, colour, source, "panel", "", "", "");
+        }
+
+        private Turn(String topLine, String word, long startMs, long endMs, int colour, String source,
+                String kind, String heroTitle, String heroBody, String heroImage) {
             this.topLine = topLine;
             this.word = word;
             this.startMs = startMs;
             this.endMs = endMs;
             this.colour = colour;
             this.source = source;
+            this.kind = kind;
+            this.heroTitle = heroTitle;
+            this.heroBody = heroBody;
+            this.heroImage = heroImage;
+        }
+
+        static Turn chip(String topLine, String word, long startMs, long endMs, int colour, String source,
+                String image) {
+            return new Turn(topLine, word, startMs, endMs, colour, source, "chip", "", "", image);
+        }
+
+        static Turn hero(String topLine, String title, String body, int colour, String source, String image) {
+            return new Turn(topLine, "", 0, 0, colour, source, "hero", title, body, image);
         }
     }
 
-    /** The rows the provider serves: a timeless weather line, the next prayer, a headline per feed. */
+    /**
+     * The rows the provider serves: chips stay pinned (weather temp, the next prayer counted down, the
+     * Hijri date), heroes rotate in the big card (the three-day forecast, today's full prayer list, the
+     * feeds' top stories), and nothing lands in the small rotating panel any more.
+     */
     List<Turn> turns(long nowMs) {
         List<Turn> out = new ArrayList<>();
         ZoneId zone = ZoneId.systemDefault();
         if (on("weather")) {
-            String line = Weather.current(read(new File(dir(), "weather.json")));
-            if (line != null) out.add(new Turn(city(), line, 0, 0, Weather.COLOUR, "weather"));
+            String json = read(new File(dir(), "weather.json"));
+            String line = Weather.current(json);
+            if (line != null) {
+                String icon = Icons.uri(ctx, "w" + Weather.code(json), Weather.emoji(Weather.code(json)));
+                out.add(Turn.chip(city(), Weather.temp(json), 0, 0, Weather.COLOUR, "weather", icon));
+                out.add(Turn.hero("Cuaca · " + city(), line, Weather.days(json, zone), Weather.COLOUR,
+                        "weather", icon));
+            }
         }
         if (on("prayer")) {
             LocalDate today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone);
-            Map<String, String> todayT = Prayer.timings(read(prayerFile(today)));
+            String todayJson = read(prayerFile(today));
+            Map<String, String> todayT = Prayer.timings(todayJson);
             Map<String, String> tomorrowT = Prayer.timings(read(prayerFile(today.plusDays(1))));
             String[] next = Prayer.next(todayT, tomorrowT, nowMs, zone);
             if (next != null) {
                 long start = Long.parseLong(next[1]);
-                out.add(new Turn("Sholat berikutnya", next[0], start, start + PRAYER_LINGER_MS,
-                        Prayer.COLOUR, "prayer"));
+                String clock = DateTimeFormatter.ofPattern("HH.mm").format(
+                        Instant.ofEpochMilli(start).atZone(zone));
+                String icon = Icons.uri(ctx, "p" + next[0], Prayer.emoji(next[0]));
+                out.add(Turn.chip("Sholat", next[0], start, start + PRAYER_LINGER_MS, Prayer.COLOUR,
+                        "prayer", icon));
+                out.add(Turn.hero("Jadwal sholat hari ini", next[0] + " " + clock,
+                        Prayer.schedule(todayT, tomorrowT, next[0]), Prayer.COLOUR, "prayer", icon));
+                String hijri = Prayer.hijri(todayJson);
+                if (hijri != null) {
+                    out.add(Turn.chip("Hijriah", hijri, 0, 0, 0xFFB083F0, "prayer",
+                            Icons.uri(ctx, "hijri", "🌙")));
+                }
             }
         }
         if (on("news")) {
             for (int i = 0; i < News.FEEDS.length; i++) {
                 String xml = read(feedFile(i));
                 if (xml == null) continue;
-                List<String> titles = News.titles(xml, 1);
+                List<String> titles = News.titles(xml, 2);
                 if (titles.isEmpty()) continue;
-                out.add(new Turn(News.channel(xml, "News"), titles.get(0), 0, 0, News.COLOUR, "news"));
+                out.add(Turn.hero(News.channel(xml, "News"), titles.get(0),
+                        titles.size() > 1 ? titles.get(1) : "", News.COLOUR, "news", ""));
             }
         }
         return out;
