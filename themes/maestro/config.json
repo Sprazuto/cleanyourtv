@@ -4,8 +4,8 @@
   "glass_style": "rim",
   "dock_title": false,
   "columns": 5,
-  "ambient_glow": false,
-  "app_glow": false,
+  "ambient_glow": true,
+  "app_glow": true,
   "icon_only_buttons": true,
   "icon_only_inputs": true,
   "wifi_status_color": true,
@@ -17,7 +17,8 @@
     "evening": ["evening.jpg"],
     "night": ["night.jpg"]
   },
+  "wallpaper_captions": true,
   "wallpaper_dim": 10,
   "wallpaper_order": "sequential",
-  "reduced_motion": true
+  "reduced_motion": false
 }
