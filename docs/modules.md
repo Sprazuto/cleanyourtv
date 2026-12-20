@@ -150,3 +150,14 @@ the `game_day` key (`config.xml` or a theme); there is no card prompt for it.
    pressed on Home, right after a row ends, and on each change, and watches only while Home is on screen.
 
 The [Game Day](../addons/README.md) add-on implements this from calendar links the person adds.
+
+## Info rows on Home (home_glance)
+
+`home_glance` generalises `game_day` to any small info an add-on wants on Home: the key is a list of package
+names instead of one, and every provider's turns rotate through the same panel. The contract is identical -
+the `com.gathin.tvhome.games` meta-data, `content://<authority>/turns`, the same columns - with one extension:
+a row whose `start_ms` and `end_ms` are both `0` is timeless, and Home shows `top_line` over `word` as static
+text instead of a countdown. A row with only one of the two times is still skipped, and `game_day` providers
+never need timeless rows.
+
+The [Home Glance](../addons/README.md) add-on implements this for weather, prayer times and headlines.

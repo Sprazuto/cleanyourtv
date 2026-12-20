@@ -125,6 +125,54 @@ public class GameDayTest {
         assertEquals("27 OCT TUE · 19:00", GameDay.when(start, "d MMMM EEEE", true, java.util.Locale.ENGLISH, denver));
     }
 
+    @Test public void timelessRowsAreSkippedForGameDay() {
+        List<Object[]> rows = Arrays.asList(
+                new Object[] {"Bandung", "26°C · Berawan", 0L, 0L, 0xFF42A5F5, "weather", 20},
+                new Object[] {"Minnesota Wild at Dallas Stars", "Puck drop", 1000L, 5000L, 0xFF2E7D32, "x", 20});
+        List<GameDay.Turn> t = GameDay.fromRows(rows);
+        assertEquals(1, t.size());
+        assertEquals("Minnesota Wild at Dallas Stars", t.get(0).topLine);
+        assertFalse(t.get(0).timeless);
+    }
+
+    @Test public void timelessRowsBecomeStaticTurnsForHomeGlance() {
+        List<Object[]> rows = Arrays.asList(
+                new Object[] {"Bandung", "26°C · Berawan", 0L, 0L, 0xFF42A5F5, "weather", 20},
+                new Object[] {"No top line", "", 0L, 0L, 0, "x", 20},
+                new Object[] {null, "Dropped", 0L, 0L, 0, "x", 20},
+                new Object[] {"Half timed", "Skipped", 1000L, 0L, 0, "x", 20},
+                new Object[] {"Ashar", "Ashar", 2000L, 6000L, 0xFF2BB673, "prayer", 20});
+        List<GameDay.Turn> t = GameDay.fromRows(rows, true);
+        assertEquals(3, t.size());
+        assertTrue(t.get(0).timeless);
+        assertEquals("Bandung", t.get(0).topLine);
+        assertEquals("26°C · Berawan", t.get(0).word);
+        assertEquals(0xFF42A5F5, t.get(0).colour);
+        assertTrue(t.get(1).timeless);
+        assertEquals("No top line", t.get(1).word.isEmpty() ? t.get(1).topLine : t.get(1).word);
+        assertFalse(t.get(2).timeless);
+        assertEquals(2000L, t.get(2).startMs);
+    }
+
+    @Test public void timelessTurnsNeverDropFromTheRotation() {
+        List<GameDay.Turn> t = GameDay.merge(Arrays.asList(
+                GameDay.Turn.timeless("Bandung", "26°C · Berawan", 0xFF42A5F5),
+                game("Ended", -4 * HOUR, 3 * HOUR)), null, NOW.toEpochMilli());
+        assertEquals(1, t.size());
+        assertTrue(t.get(0).timeless);
+        assertEquals("Bandung", t.get(0).topLine);
+    }
+
+    @Test public void timelessTurnsSortFirstNeverLive() {
+        GameDay.Turn timeless = GameDay.Turn.timeless("News", "Headline", 0xFF888888);
+        List<GameDay.Turn> t = GameDay.merge(Arrays.asList(game("Tonight", HOUR, 3 * HOUR), timeless),
+                null, NOW.toEpochMilli());
+        assertEquals(2, t.size());
+        assertTrue(t.get(0).timeless);
+        assertFalse(GameDay.live(timeless, NOW.toEpochMilli()));
+        assertFalse(GameDay.live(timeless, NOW.toEpochMilli() + 100 * HOUR));
+    }
+
     @Test public void whenFallsBackOnABrokenDatePattern() {
         long start = Instant.parse("2026-10-28T01:00:00Z").toEpochMilli();
         assertEquals("TUE 27 OCT · 19:00",

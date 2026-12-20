@@ -37,17 +37,20 @@ final class GameDay {
     private final Uri uri;
     private final Handler main;
     private final Runnable onChange;
+    /** home_glance: rows without a time (start_ms 0) show their top line and word as rotating static text. */
+    private final boolean staticOk;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ContentObserver observer;
     private boolean watching;
     private List<Turn> turns = Collections.emptyList();
     private int turnSeconds = TURN_DEFAULT;
 
-    private GameDay(Context ctx, Uri uri, Handler main, Runnable onChange) {
+    private GameDay(Context ctx, Uri uri, Handler main, Runnable onChange, boolean staticOk) {
         this.ctx = ctx;
         this.uri = uri;
         this.main = main;
         this.onChange = onChange;
+        this.staticOk = staticOk;
         observer = new ContentObserver(main) {
             @Override
             public void onChange(boolean selfChange) {
@@ -61,6 +64,14 @@ final class GameDay {
      * {@value #META} meta-data. Naming the package is the owner's opt-in.
      */
     static GameDay create(Context ctx, String pkg, Handler main, Runnable onChange) {
+        return create(ctx, pkg, main, onChange, false);
+    }
+
+    /**
+     * As {@link #create(Context, String, Handler, Runnable)}, taking rows without times too
+     * ({@code staticOk}, for the home_glance key).
+     */
+    static GameDay create(Context ctx, String pkg, Handler main, Runnable onChange, boolean staticOk) {
         if (pkg == null || pkg.trim().isEmpty()) return null;
         try {
             PackageManager pm = ctx.getPackageManager();
@@ -71,7 +82,7 @@ final class GameDay {
             ProviderInfo provider = pm.resolveContentProvider(authority.trim(), 0);
             if (provider == null || !pkg.trim().equals(provider.packageName)) return null;
             Uri uri = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(authority.trim()).appendPath("turns").build();
-            return new GameDay(ctx, uri, main, onChange);
+            return new GameDay(ctx, uri, main, onChange, staticOk);
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }
@@ -115,7 +126,7 @@ final class GameDay {
                     // Uninstalled or crashed mid-query: keep what is on screen.
                     return;
                 }
-                List<Turn> parsed = fromRows(rows);
+                List<Turn> parsed = fromRows(rows, staticOk);
                 int seconds = turnSeconds(rows);
                 main.post(() -> {
                     turns = parsed;
@@ -138,14 +149,27 @@ final class GameDay {
 
     /** The add-on's rows as turns; a row without a top line or with impossible times is skipped. */
     static List<Turn> fromRows(List<Object[]> rows) {
+        return fromRows(rows, false);
+    }
+
+    /**
+     * The add-on's rows as turns. With {@code staticOk} (the home_glance key) a row with no times at all
+     * ({@code start_ms} and {@code end_ms} 0 or empty) becomes a {@link Turn#timeless} turn: static text
+     * in the rotation instead of a countdown. A row with only part of its times is still skipped.
+     */
+    static List<Turn> fromRows(List<Object[]> rows, boolean staticOk) {
         List<Turn> out = new ArrayList<>();
         for (Object[] r : rows) {
             if (!(r[0] instanceof String) || ((String) r[0]).isEmpty()) continue;
             long start = r[2] instanceof Number ? ((Number) r[2]).longValue() : -1;
             long end = r[3] instanceof Number ? ((Number) r[3]).longValue() : -1;
-            if (start < 0 || end <= start) continue;
             String word = r[1] instanceof String ? (String) r[1] : "";
             int colour = r[4] instanceof Number ? ((Number) r[4]).intValue() : 0xFFFFFFFF;
+            if (start == 0 && end == 0) {
+                if (staticOk) out.add(Turn.timeless((String) r[0], word, colour));
+                continue;
+            }
+            if (start < 0 || end <= start) continue;
             out.add(new Turn((String) r[0], word, start, end, colour));
         }
         return out;
@@ -161,7 +185,7 @@ final class GameDay {
     /** One turn in the rotation: a game from the add-on, or the theme's F1 weekend ({@link #f1}). */
     static final class Turn {
         final String topLine;
-        /** "Puck drop": the countdown reads "Puck drop in 2h 18m". */
+        /** "Puck drop": the countdown reads "Puck drop in 2h 18m"; the whole line on a timeless turn. */
         final String word;
         /** For the F1 turn: when its next session starts, or now while one is live (the sort key). */
         final long startMs;
@@ -169,29 +193,42 @@ final class GameDay {
         /** ARGB, for the short bar. */
         final int colour;
         final boolean f1;
+        /** A home_glance row with no times: static text, never dropped and never "live". */
+        final boolean timeless;
 
         Turn(String topLine, String word, long startMs, long endMs, int colour) {
-            this(topLine, word, startMs, endMs, colour, false);
+            this(topLine, word, startMs, endMs, colour, false, false);
         }
 
         private Turn(String topLine, String word, long startMs, long endMs, int colour, boolean f1) {
+            this(topLine, word, startMs, endMs, colour, f1, false);
+        }
+
+        private Turn(String topLine, String word, long startMs, long endMs, int colour, boolean f1,
+                boolean timeless) {
             this.topLine = topLine;
             this.word = word;
             this.startMs = startMs;
             this.endMs = endMs;
             this.colour = colour;
             this.f1 = f1;
+            this.timeless = timeless;
+        }
+
+        static Turn timeless(String topLine, String word, int colour) {
+            return new Turn(topLine, word, 0, 0, colour, false, true);
         }
     }
 
     /**
-     * The turns to rotate through, soonest first: the games that have not ended, and the F1 weekend as one turn
+     * The turns to rotate through, soonest first: the games that have not ended, the home_glance rows
+     * without times (they stay until the provider stops publishing them), and the F1 weekend as one turn
      * while the race panel would show it (sorted by its next session, or now while a session is live).
      */
     static List<Turn> merge(List<Turn> games, RaceWeekend.State f1, long nowMs) {
         List<Turn> out = new ArrayList<>();
         for (Turn t : games) {
-            if (t.endMs > nowMs) out.add(t);
+            if (t.timeless || t.endMs > nowMs) out.add(t);
         }
         if (f1 != null) {
             long key = f1.live == null && f1.next != null ? f1.next.start.toEpochMilli() : nowMs;

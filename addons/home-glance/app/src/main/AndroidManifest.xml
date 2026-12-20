@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Fetches weather (Open-Meteo), prayer times (Aladhan) and RSS headlines; nothing else goes online. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The periodic refresh job's "any network" constraint. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Reschedules the periodic refresh after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/banner"
+        android:icon="@drawable/icon"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Screen">
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- Clean Your TV module card: the tile reads "Home Glance" once the owner says Show. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.gathin.tvhome.category.DOCK_CARD" />
+            </intent-filter>
+            <meta-data android:name="com.gathin.tvhome.card" android:resource="@xml/module_card" />
+        </activity>
+        <activity android:name=".CityActivity" android:exported="false" android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <!-- Clean Your TV launcher, home_glance (docs/modules.md): where Home reads the glance rows. -->
+        <meta-data android:name="com.gathin.tvhome.games" android:value="io.github.sprazuto.homeglance.turns" />
+
+        <!-- Read-only and holding only what Home shows anyway: weather, the next prayer, headlines. -->
+        <provider
+            android:name=".GlanceProvider"
+            android:authorities="io.github.sprazuto.homeglance.turns"
+            android:exported="true" />
+
+        <!-- The periodic refresh, in case Home was off when a cache went stale. -->
+        <service
+            android:name=".RefreshJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
