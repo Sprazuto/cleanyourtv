@@ -201,6 +201,32 @@ final class TvPrograms {
         return out.size() > MAX_PER_ROW ? out.subList(0, MAX_PER_ROW) : out;
     }
 
+    /**
+     * continue_watching_only / continue_watching_skip: the packages whose cards may appear in the
+     * rows. "only" non-empty is a whitelist; "skip" wins when a package sits in both. The merged
+     * Continue watching row keeps its other packages' cards, and a row left with none drops out.
+     * Both empty returns the rows untouched, so the default path allocates nothing.
+     */
+    static List<Row> filterSources(List<Row> rows, List<String> only, List<String> skip) {
+        if (only.isEmpty() && skip.isEmpty()) return rows;
+        List<Row> out = new ArrayList<>(rows.size());
+        for (Row r : rows) {
+            List<Item> kept = null;
+            for (int i = 0; i < r.items.size(); i++) {
+                Item it = r.items.get(i);
+                String p = it.pkg != null ? it.pkg : "";
+                if (skip.contains(p) || (!only.isEmpty() && !only.contains(p))) {
+                    if (kept == null) kept = new ArrayList<>(r.items.subList(0, i));
+                } else if (kept != null) {
+                    kept.add(it);
+                }
+            }
+            if (kept == null) out.add(r);
+            else if (!kept.isEmpty()) out.add(new Row(r.key, r.title, kept));
+        }
+        return out;
+    }
+
     /** Channel rows with at least one program, fullest first, then by name. */
     static List<Channel> channelRows(Map<Long, Channel> channels) {
         List<Channel> out = new ArrayList<>();

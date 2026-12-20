@@ -73,6 +73,8 @@ rule sit on its wanted list until a screenshot arrives.
 | `settings_key_clear_task` | <img src="switches/settings_key_clear_task.jpg" width="320" alt="settings_key_clear_task on a TV: the TV Settings screen the gear opens"> |
 | `settings_button_panel` | <img src="switches/settings_button_panel.jpg" width="320" alt="settings_button_panel on a TV: the quick settings panel opened from the on-screen Settings button"> |
 | `continue_watching` | <img src="switches/continue_watching.jpg" width="320" alt="continue_watching on a TV: Prime Video and BROWSER preview rows of posters under the dock"> |
+| `continue_watching_only` | <img src="switches/continue_watching_only.jpg" width="320" alt="continue_watching_only on a TV: only the Prime Video row under the dock"> |
+| `continue_watching_skip` | <img src="switches/continue_watching_skip.jpg" width="320" alt="continue_watching_skip on a TV: the BROWSER channel's row removed, Prime Video and Netflix stay"> |
 
 `icon_tiles` is a `config.xml` key rather than a theme key, as its type cell in the Keys table says: the
 launcher reads its package list from the built-in array (`AppAdapter.java` reads

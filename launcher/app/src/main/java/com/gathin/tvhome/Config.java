@@ -210,6 +210,10 @@ final class Config {
     final boolean settingsButtonPanel;
     /** continue_watching (config.xml / theme): the Watch Next and preview-channel rows under the dock. */
     final boolean continueWatching;
+    /** continue_watching_only: when non-empty, only these packages' cards and channels show in the rows. */
+    final List<String> continueWatchingOnly;
+    /** continue_watching_skip: packages whose cards and channels never show; wins over the whitelist. */
+    final List<String> continueWatchingSkip;
     /** Home puts the remote's accessibility helpers back after a force stop (restore_key_services; ServiceRepair). */
     final boolean restoreKeyServices;
     /** Whether themes may show a wallpaper (config.json, wallpaper). */
@@ -309,7 +313,7 @@ final class Config {
                    Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean waitStorage, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap,
                    boolean settingsKeyClearTask, boolean powerMenuViaSettings, boolean settingsButtonPanel,
-                   boolean continueWatching) {
+                   boolean continueWatching, List<String> continueWatchingOnly, List<String> continueWatchingSkip) {
         this.handleViewInputs = handleViewInputs;
         this.tileMenu = tileMenu;
         this.inputKeycodes = inputKeycodes;
@@ -383,6 +387,8 @@ final class Config {
         this.settingsKeyPanel = settingsKeyPanel;
         this.settingsButtonPanel = settingsButtonPanel;
         this.continueWatching = continueWatching;
+        this.continueWatchingOnly = Collections.unmodifiableList(continueWatchingOnly);
+        this.continueWatchingSkip = Collections.unmodifiableList(continueWatchingSkip);
         this.restoreKeyServices = restoreKeyServices;
         this.wallpaperEnabled = wallpaperEnabled;
         this.wallpaper = wallpaper;
@@ -533,6 +539,8 @@ final class Config {
         boolean settingsKeyPanel = res.getBoolean(R.bool.settings_key_panel);
         boolean settingsButtonPanel = res.getBoolean(R.bool.settings_button_panel);
         boolean continueWatching = res.getBoolean(R.bool.continue_watching);
+        List<String> continueWatchingOnly = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.continue_watching_only)));
+        List<String> continueWatchingSkip = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.continue_watching_skip)));
         boolean restoreKeyServices = res.getBoolean(R.bool.restore_key_services);
         int[] inputKeycodes = res.getIntArray(R.array.input_key_keycodes);
         boolean handleViewInputs = res.getBoolean(R.bool.handle_view_inputs);
@@ -654,6 +662,8 @@ final class Config {
             settingsKeyPanel = bool(json, "settings_key_panel", settingsKeyPanel);
             settingsButtonPanel = bool(json, "settings_button_panel", settingsButtonPanel);
             continueWatching = bool(json, "continue_watching", continueWatching);
+            continueWatchingOnly = stringList(json, "continue_watching_only", continueWatchingOnly);
+            continueWatchingSkip = stringList(json, "continue_watching_skip", continueWatchingSkip);
             restoreKeyServices = bool(json, "restore_key_services", restoreKeyServices);
             inputKeycodes = intArray(json, "input_key_keycodes", inputKeycodes);
             handleViewInputs = bool(json, "handle_view_inputs", handleViewInputs);
@@ -764,7 +774,8 @@ final class Config {
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap,
-                settingsKeyClearTask, powerMenuViaSettings, settingsButtonPanel, continueWatching);
+                settingsKeyClearTask, powerMenuViaSettings, settingsButtonPanel,
+                continueWatching, continueWatchingOnly, continueWatchingSkip);
     }
 
     /**

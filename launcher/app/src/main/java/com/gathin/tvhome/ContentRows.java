@@ -49,15 +49,21 @@ final class ContentRows {
     private final ContentObserver observer;
     private final AppAdapter.TileListener host;
     private final PosterLoader posters;
+    /** continue_watching_only / continue_watching_skip: the packages whose cards may show. */
+    private final List<String> only;
+    private final List<String> skip;
     /** Set once MainActivity's adapter exists (create() can run before it). */
     private AppAdapter adapter;
     private boolean watching;
     private List<TvPrograms.Row> rows = Collections.emptyList();
 
-    private ContentRows(Context ctx, Handler main, AppAdapter.TileListener host) {
+    private ContentRows(Context ctx, Handler main, AppAdapter.TileListener host,
+                        List<String> only, List<String> skip) {
         this.ctx = ctx;
         this.main = main;
         this.host = host;
+        this.only = only;
+        this.skip = skip;
         posters = new PosterLoader(ctx);
         observer = new ContentObserver(main) {
             @Override public void onChange(boolean selfChange) {
@@ -68,7 +74,9 @@ final class ContentRows {
 
     /** Null when the key is off or the single-row layout has no place for rows. */
     static ContentRows create(Context ctx, Config cfg, Handler main, AppAdapter.TileListener host) {
-        return cfg.continueWatching && !cfg.singleRow ? new ContentRows(ctx, main, host) : null;
+        return cfg.continueWatching && !cfg.singleRow
+                ? new ContentRows(ctx, main, host, cfg.continueWatchingOnly, cfg.continueWatchingSkip)
+                : null;
     }
 
     /** Home is on screen: read the provider and watch it for changes, as GameDay does for its add-on. */
@@ -107,8 +115,10 @@ final class ContentRows {
         }
         try {
             io.execute(() -> {
-                List<TvPrograms.Row> found = TvPrograms.read(ctx.getContentResolver(),
-                        System.currentTimeMillis(), ctx.getString(R.string.continue_watching));
+                List<TvPrograms.Row> found = TvPrograms.filterSources(
+                        TvPrograms.read(ctx.getContentResolver(),
+                                System.currentTimeMillis(), ctx.getString(R.string.continue_watching)),
+                        only, skip);
                 main.post(() -> adapterPublish(found));
             });
         } catch (RejectedExecutionException ignored) {
