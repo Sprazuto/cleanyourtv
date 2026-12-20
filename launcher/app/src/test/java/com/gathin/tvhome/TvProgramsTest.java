@@ -55,4 +55,58 @@ public class TvProgramsTest {
         assertEquals(0.5, TvPrograms.item(0, NOW, 50, 100).progress(), 0.001);
         assertEquals(1.0, TvPrograms.item(0, NOW, 150, 100).progress(), 0.001);
     }
+
+    // ---- continue_watching_only / continue_watching_skip (filterSources) ----
+
+    private static TvPrograms.Item card(String pkg) {
+        TvPrograms.Item it = TvPrograms.item(0, NOW - DAY, 0, 0);
+        it.pkg = pkg;
+        return it;
+    }
+
+    private static TvPrograms.Row row(String key, String... pkgs) {
+        List<TvPrograms.Item> items = new ArrayList<>();
+        for (String p : pkgs) items.add(card(p));
+        return new TvPrograms.Row(key, key, items);
+    }
+
+    private static List<String> list(String... pkgs) {
+        return Arrays.asList(pkgs);
+    }
+
+    @Test public void emptyOnlyAndSkipKeepEveryRow() {
+        List<TvPrograms.Row> rows = Arrays.asList(row("a", "netflix"), row("b", "spotify"));
+        assertEquals(rows, TvPrograms.filterSources(rows, list(), list()));
+    }
+
+    @Test public void skipDropsAWholeChannelAndCardsInsideTheMergedRow() {
+        List<TvPrograms.Row> rows = new ArrayList<>(Arrays.asList(
+                row("watch-next", "netflix", "tvbrowser", "prime"),
+                row("channel-9", "tvbrowser", "tvbrowser"),
+                row("channel-4", "prime")));
+        List<TvPrograms.Row> kept = TvPrograms.filterSources(rows, list(), list("tvbrowser"));
+        assertEquals(2, kept.size());
+        assertEquals("watch-next", kept.get(0).key);
+        assertEquals(2, kept.get(0).items.size());         // netflix + prime cards stay
+        assertEquals("channel-4", kept.get(1).key);        // the browser's own row is gone
+    }
+
+    @Test public void aNonEmptyOnlyListIsAWhitelist() {
+        List<TvPrograms.Row> rows = new ArrayList<>(Arrays.asList(
+                row("channel-4", "prime"),
+                row("channel-9", "tvbrowser")));
+        List<TvPrograms.Row> kept = TvPrograms.filterSources(rows, list("prime"), list());
+        assertEquals(1, kept.size());
+        assertEquals("channel-4", kept.get(0).key);
+    }
+
+    @Test public void skipWinsWhenAPackageIsInBothLists() {
+        List<TvPrograms.Row> rows = new ArrayList<>(Arrays.asList(
+                row("channel-4", "prime"),
+                row("channel-6", "spotify")));
+        List<TvPrograms.Row> kept = TvPrograms.filterSources(rows,
+                list("prime", "spotify"), list("spotify"));
+        assertEquals(1, kept.size());
+        assertEquals("channel-4", kept.get(0).key);
+    }
 }
