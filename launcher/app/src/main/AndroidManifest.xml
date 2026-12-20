@@ -24,6 +24,15 @@
          this permission (protection level normal, so it is granted at install). Ignored on other TVs. -->
     <uses-permission android:name="yandex.tv.permission.ACCESS_TV_SOURCE" />
 
+    <!-- continue_watching (config.xml, off by default): the content rows under the dock read the TV
+         provider's Watch Next and preview channels. A runtime permission: pm grant it, or Home asks
+         once at first start. Without it the rows simply stay empty (docs/watch-next.md). -->
+    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+    <!-- continue_watching only: most apps publish their poster art as https URIs. This fork's one
+         departure from the repo's no-network rule, used by PosterLoader alone; upstream keeps the
+         launcher offline and tests/test_launcher_no_network.py stays red here to show it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Android 11+ package visibility: lets the launcher list the TV apps it shows as tiles, and the
          apps that declare a module card (docs/specs/card.md). -->
     <queries>
