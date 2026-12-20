@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Floating Clock</string>
+    <string name="settings_name">Floating Clock settings</string>
+    <string name="start_clock">Start the clock</string>
+    <string name="overlay_toggle">Clock over other apps</string>
+    <string name="overlay_position">Position</string>
+    <string name="overlay_size">Size</string>
+    <string name="overlay_opacity">Opacity</string>
+    <string name="overlay_permission">Allow “display over other apps”</string>
+    <string name="overlay_permission_hint">Android asks once before the clock can float over other apps</string>
+    <string name="overlay_running">Floating clock is showing over other apps</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="settings_hint">OK or Left/Right changes a row; Back leaves</string>
 </resources>

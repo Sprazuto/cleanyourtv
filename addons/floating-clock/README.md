@@ -6,16 +6,39 @@ and separators float gently in place with staggered offsets and soft tilt, drift
 The whole clock drifts imperceptibly around the screen for burn-in protection, drawn live on the TV with no network.
 
 On cleanyourtv's Home it is also a module card, **Floating Clock**: press OK on it to start the clock at once, and
-any key to return.
+any key to return. The app adds two tiles: **Floating Clock** opens the clock; **Floating Clock settings** opens
+the small settings screen, which also starts the clock.
 
 - Package: `io.github.shiruiliu.floatingclock`
 - Author: [@shirui-liu](https://github.com/shirui-liu)
 - Tested on: TCL Google TV (`TCL C02_2K_GLB`, Android 9)
 
+## Clock over other apps
+
+The settings screen (the **Floating Clock settings** tile) can also pin a small drifting clock **on top of
+other apps** — the same
+hand, `HH:mm` on a dim pill, wandering slowly inside its corner for burn-in protection. Turn **Clock over
+other apps** on; the first time, Android asks for the "display over other apps" permission. Position (a
+screen corner), size and opacity each cycle on OK. The window never takes the remote: it is
+`FLAG_NOT_TOUCHABLE` + `FLAG_NOT_FOCUSABLE`, and it only repaints while the screen is on. It comes back by
+itself after a reboot.
+
+The permission can also be granted (or revoked) over ADB instead of the prompt:
+
+```bash
+TV_HOST=<tv ip> tools/venv/bin/python -I tools/tv.py 'appops set io.github.shiruiliu.floatingclock SYSTEM_ALERT_WINDOW allow'
+```
+
 ## Permissions
 
-None. No network access (no `INTERNET` permission): nothing leaves the TV. No background service: it runs only
-while the screensaver or the card's screen is showing.
+- `SYSTEM_ALERT_WINDOW` — asked at first enable (or by the `appops` line above) so the overlay window can
+  sit on top of other apps.
+- `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_SPECIAL_USE` — a small foreground service owns the overlay
+  window so it survives leaving the app; its notice is the lowest-importance channel.
+- `RECEIVE_BOOT_COMPLETED` — brings the overlay back after a reboot when it was left on.
+- `POST_NOTIFICATIONS` — lets that service notice show on builds that gate it; never requested by the app.
+
+Still no `INTERNET` permission: nothing leaves the TV.
 
 ## Font licence
 
