@@ -213,8 +213,9 @@ final class WallpaperPlayer {
     private static TextView makeCaption(Context context, FrameLayout root) {
         float dp = context.getResources().getDisplayMetrics().density;
         TextView text = new TextView(context);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        text.setTextColor(0xD9FFFFFF);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        text.setTextColor(0xB3FFFFFF);
+        text.setLetterSpacing(0.08f);
         text.setShadowLayer(6 * dp, 0, dp, 0xCC000000);
         // Room for the shadow (6 dp of blur, 1 dp down) inside the view: Home's root, and the layer a fade draws
         // through, cut everything at the view's edges, which left a hard-edged dark box around the text. The
@@ -227,7 +228,7 @@ final class WallpaperPlayer {
         text.setFocusable(false);
         text.setAlpha(0f);
         try {
-            text.setTypeface(UiFont.get(context, R.string.font_regular));
+            text.setTypeface(UiFont.get(context, R.string.font_light));
         } catch (Exception ignored) {
             // the system font is fine
         }

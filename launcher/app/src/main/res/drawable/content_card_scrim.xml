@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The strip under a content card's title: clear at the top fading into the card's dark foot. -->
+<!-- The strip under a content card's title: clear at the top fading into the card's dark foot, with a
+     center stop so the falloff eases instead of stepping. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <gradient
         android:startColor="#00000000"
-        android:endColor="#CC000000"
+        android:centerColor="#66000000"
+        android:endColor="#E0000000"
         android:angle="270" />
 </shape>

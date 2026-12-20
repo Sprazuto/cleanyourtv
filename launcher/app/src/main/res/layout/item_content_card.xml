@@ -7,8 +7,8 @@
     android:id="@+id/content_card"
     android:layout_width="180dp"
     android:layout_height="101dp"
-    android:layout_marginStart="10dp"
-    android:layout_marginEnd="2dp"
+    android:layout_marginStart="12dp"
+    android:layout_marginEnd="4dp"
     android:background="@drawable/tile_bg"
     android:focusable="true"
     android:clickable="true">
@@ -23,7 +23,7 @@
     <!-- Darkens the bottom strip so the title stays readable over any art. -->
     <View
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="52dp"
         android:layout_gravity="bottom"
         android:background="@drawable/content_card_scrim" />
 
@@ -32,9 +32,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
 
         <TextView
             android:id="@+id/card_title"
@@ -57,17 +57,20 @@
             android:fontFamily="@string/font_regular" />
     </LinearLayout>
 
-    <!-- Playback progress along the card's foot, shown only when the program publishes one. -->
+    <!-- Playback progress floating over the card's foot, shown only when the program publishes one. -->
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="3dp"
+        android:layout_height="4dp"
         android:layout_gravity="bottom"
-        android:background="#33FFFFFF">
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/progress_track">
 
         <View
             android:id="@+id/card_progress_fill"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:background="#FFFFFFFF" />
+            android:background="@drawable/progress_fill" />
     </FrameLayout>
 </FrameLayout>
