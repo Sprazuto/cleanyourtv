@@ -15,7 +15,8 @@ import android.net.Uri;
 public final class GamesProvider extends ContentProvider {
     static final String AUTHORITY = "io.github.justinnewman.gameday.games";
     static final Uri TURNS = Uri.parse("content://" + AUTHORITY + "/turns");
-    static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar", "turn_seconds"};
+    static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar",
+            "turn_seconds", "kind", "hero_title", "hero_body", "hero_image"};
 
     static void changed(Context ctx) {
         ctx.getContentResolver().notifyChange(TURNS, null);
@@ -36,7 +37,8 @@ public final class GamesProvider extends ContentProvider {
         int seconds = repo.turnSeconds();
         MatrixCursor c = new MatrixCursor(COLUMNS);
         for (Schedule.Turn t : repo.turns(now)) {
-            c.addRow(new Object[] {t.topLine, t.word, t.startMs, t.endMs, t.colour, t.calendar, seconds});
+            c.addRow(new Object[] {t.topLine, t.word, t.startMs, t.endMs, t.colour, t.calendar, seconds,
+                    "panel", "", "", ""});
         }
         c.setNotificationUri(ctx.getContentResolver(), TURNS);
         Background.refresh(ctx, now);
