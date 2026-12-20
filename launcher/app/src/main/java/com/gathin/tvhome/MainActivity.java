@@ -183,6 +183,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean advancedEffects;
     private TextView greeting;
     private View clockBlock;
+    private TextView clockView;
+    /** What the clock showed at the last pulse check, so a change can flash it. */
+    private CharSequence lastClockText = "";
     private View btnInputs;
     /** config show_inputs_pill: false keeps the Inputs pill hidden even when the TV has inputs. */
     private boolean showInputsPill = true;
@@ -594,6 +597,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             clockRow.addOnLayoutChangeListener(centerGreeting);
         }
         btnWifi = findViewById(R.id.btnWifi);
+        clockView = findViewById(R.id.clock);
         shamsiDate = findViewById(R.id.shamsiDate);
         stats = findViewById(R.id.stats);
         raceCalendar = cfg.raceCalendar;
@@ -853,10 +857,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 Motion.reduce(s);
             } else if (!focusOvershoot) {
                 // Critically damped: glides straight onto the tile without swinging past it.
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 520f : 440f).setDampingRatio(1f));
+                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 520f : 460f).setDampingRatio(1f));
             } else {
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 320f : 260f)
-                        .setDampingRatio(advancedEffects ? 0.76f : 0.58f));
+                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 300f : 280f)
+                        .setDampingRatio(advancedEffects ? 0.80f : 0.72f));
             }
         }
 
@@ -1203,6 +1207,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sky.update();
         wallpaperPlayer.start();
         handler.postDelayed(minuteTick, MINUTE_MS);
+        if (clockView != null) {
+            lastClockText = clockView.getText();
+            handler.postDelayed(clockPulseTick, MINUTE_MS - System.currentTimeMillis() % MINUTE_MS + 200L);
+        }
         if (festive && lamp != null) {
             lamp.start();
             LocalDate today = LocalDate.now();
@@ -1382,6 +1390,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ambient.animate().cancel();
         heroArt.animate().cancel();
         handler.removeCallbacks(minuteTick);
+        handler.removeCallbacks(clockPulseTick);
         handler.removeCallbacks(openWhenOnline);
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
         stopStats();
@@ -1933,7 +1942,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             lp.height = (int) h;
             glass.setLayoutParams(lp);
             // GlassView draws its slab inset by pad, i.e. exactly over the zoomed tile: same corners as the tile.
-            glass.setRadius(AppAdapter.cornerRadius(card.getWidth(), density) * scale);
+            float cardRadius = card.getId() == R.id.content_card
+                    ? AppAdapter.cardRadius(card.getWidth(), density)
+                    : AppAdapter.cornerRadius(card.getWidth(), density);
+            glass.setRadius(cardRadius * scale);
         }
         glassCardW = card.getWidth();
         glassCardRect.set(r);
@@ -2950,6 +2962,27 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             handler.postDelayed(clockCheck, 1_000L);
         }
+    }
+
+    /** Aligned to the wall minute (the TextClock's own flip) plus a beat, so the pulse lands on the change. */
+    private final Runnable clockPulseTick = new Runnable() {
+        @Override
+        public void run() {
+            pulseClock();
+            handler.postDelayed(this, MINUTE_MS - System.currentTimeMillis() % MINUTE_MS + 200L);
+        }
+    };
+
+    /** The minute flipped: a soft fade-out-in on the clock, like a breath, instead of a hard text swap. */
+    private void pulseClock() {
+        if (clockView == null) return;
+        CharSequence now = clockView.getText();
+        if (now == null || now.equals(lastClockText)) return;
+        lastClockText = now.toString();
+        if (!animations || reducedMotion) return;
+        clockView.animate().cancel();
+        clockView.animate().alpha(0.55f).setDuration(160).withEndAction(() ->
+                clockView.animate().alpha(1f).setDuration(340).start()).start();
     }
 
     private void updateGreeting() {

@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -52,18 +53,23 @@ final class ContentRows {
     /** continue_watching_only / continue_watching_skip: the packages whose cards may show. */
     private final List<String> only;
     private final List<String> skip;
+    /** config.xml animations / reduced_motion: the card focus zoom obeys them like the tiles do. */
+    private final boolean animations;
+    private final boolean reducedMotion;
     /** Set once MainActivity's adapter exists (create() can run before it). */
     private AppAdapter adapter;
     private boolean watching;
     private List<TvPrograms.Row> rows = Collections.emptyList();
 
     private ContentRows(Context ctx, Handler main, AppAdapter.TileListener host,
-                        List<String> only, List<String> skip) {
+                        List<String> only, List<String> skip, boolean animations, boolean reducedMotion) {
         this.ctx = ctx;
         this.main = main;
         this.host = host;
         this.only = only;
         this.skip = skip;
+        this.animations = animations;
+        this.reducedMotion = reducedMotion;
         posters = new PosterLoader(ctx);
         observer = new ContentObserver(main) {
             @Override public void onChange(boolean selfChange) {
@@ -75,7 +81,8 @@ final class ContentRows {
     /** Null when the key is off or the single-row layout has no place for rows. */
     static ContentRows create(Context ctx, Config cfg, Handler main, AppAdapter.TileListener host) {
         return cfg.continueWatching && !cfg.singleRow
-                ? new ContentRows(ctx, main, host, cfg.continueWatchingOnly, cfg.continueWatchingSkip)
+                ? new ContentRows(ctx, main, host, cfg.continueWatchingOnly, cfg.continueWatchingSkip,
+                        cfg.animations, cfg.reducedMotion)
                 : null;
     }
 
@@ -245,15 +252,30 @@ final class ContentRows {
                 card.setOutlineProvider(new ViewOutlineProvider() {
                     @Override public void getOutline(View view, Outline outline) {
                         outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(),
-                                AppAdapter.cornerRadius(view.getWidth(),
+                                AppAdapter.cardRadius(view.getWidth(),
                                         view.getResources().getDisplayMetrics().density));
                     }
                 });
                 card.setClipToOutline(true);
                 card.setOnFocusChangeListener((view, focused) -> {
-                    float scale = focused ? AppAdapter.FOCUS_SCALE : 1f;
-                    view.animate().scaleX(scale).scaleY(scale).setDuration(focused ? 180 : 140)
-                            .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                    float density = view.getResources().getDisplayMetrics().density;
+                    float scale = focused && animations ? AppAdapter.FOCUS_SCALE : 1f;
+                    view.animate().cancel();
+                    poster.animate().cancel();
+                    if (!animations || reducedMotion) {
+                        view.animate().scaleX(scale).scaleY(scale)
+                                .setDuration(focused ? Motion.REDUCED_MS : 60)
+                                .setInterpolator(new DecelerateInterpolator()).start();
+                        poster.animate().scaleX(1f).scaleY(1f).setDuration(60).start();
+                    } else {
+                        view.animate().scaleX(scale).scaleY(scale)
+                                .translationZ(focused ? 8f * density : 0f)
+                                .setDuration(focused ? 240 : 180)
+                                .setInterpolator(new OvershootInterpolator(focused ? 0.9f : 0f))
+                                .withLayer().start();
+                        poster.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
+                                .setDuration(300).start();
+                    }
                     holder.title.setAlpha(holder.itemView.hasFocus() ? 1f : 0.75f);
                     int pos = holder.getBindingAdapterPosition();
                     if (focused && pos != RecyclerView.NO_POSITION) host.onContentCardFocused(pos, view);
@@ -302,8 +324,11 @@ final class ContentRows {
             double p = it.progress();
             h.progressFill.setVisibility(p > 0 ? View.VISIBLE : View.GONE);
             if (p > 0) {
+                // The track floats 12dp in from each edge of the card (item_content_card.xml).
+                float density = h.progressFill.getResources().getDisplayMetrics().density;
+                int track = Math.round(cardW - 24f * density);
                 ViewGroup.LayoutParams lp = h.progressFill.getLayoutParams();
-                lp.width = Math.round(cardW * (float) p);
+                lp.width = Math.round(track * (float) p);
                 h.progressFill.setLayoutParams(lp);
             }
             StringBuilder desc = new StringBuilder(text);
