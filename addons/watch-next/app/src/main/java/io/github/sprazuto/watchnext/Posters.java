@@ -1,0 +1,164 @@
+package io.github.sprazuto.watchnext;
+
+import android.content.ContentResolver;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.widget.ImageView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Poster art loader: memory cache, then a disk cache in the app's cache dir, then the network for
+ * https:// art or the content resolver for content:// art. Fetches run on a small pool while the
+ * screen is open; nothing runs after it closes.
+ */
+public final class Posters {
+    private static final long DISK_CACHE_MAX = 32L * 1024 * 1024;
+    private static final int CONNECT_MS = 10_000;
+    private static final int READ_MS = 10_000;
+    private static final int REDIRECTS = 3;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private final LruCache<String, Bitmap> mem;
+    private final File dir;
+    private final ContentResolver cr;
+    private volatile boolean closed;
+
+    public Posters(Context ctx) {
+        int kb = (int) Math.min(12 * 1024, Runtime.getRuntime().maxMemory() / 8 / 1024);
+        mem = new LruCache<String, Bitmap>(Math.max(1, kb)) {
+            @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount() / 1024; }
+        };
+        dir = new File(ctx.getCacheDir(), "posters");
+        cr = ctx.getContentResolver();
+    }
+
+    /** Load uri into view, sampled to about width x height px. Safe to call for every card. */
+    public void load(final String uri, final ImageView view, final int width, final int height) {
+        if (uri == null) return;
+        view.setTag(uri);
+        Bitmap hit = mem.get(uri);
+        if (hit != null) { view.setImageBitmap(hit); return; }
+        pool.execute(() -> {
+            Bitmap b = mem.get(uri);
+            if (b == null) b = fetch(uri, width, height);
+            if (b != null) {
+                mem.put(uri, b);
+                final Bitmap done = b;
+                main.post(() -> {
+                    if (uri.equals(view.getTag())) view.setImageBitmap(done);
+                });
+            }
+        });
+    }
+
+    /** Stop the pool when the activity is destroyed; queued fetches finish or drop. */
+    public void close() {
+        closed = true;
+        pool.shutdown();
+    }
+
+    private Bitmap fetch(String uri, int width, int height) {
+        try {
+            File file = new File(dir, hash(uri));
+            if (!file.isFile()) {
+                byte[] data = read(uri);
+                if (data == null || data.length == 0 || closed) return null;
+                dir.mkdirs();
+                File tmp = new File(dir, hash(uri) + ".tmp");
+                try (OutputStream os = new FileOutputStream(tmp)) {
+                    os.write(data);
+                }
+                if (!tmp.renameTo(file)) file = tmp;
+                trim(dir);
+            }
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0) { file.delete(); return null; }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= height) {
+                sample *= 2;
+            }
+            opts.inSampleSize = sample;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    private byte[] read(String uri) throws Exception {
+        try (InputStream in = open(uri)) {
+            if (in == null) return null;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            while ((n = in.read(buf)) >= 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        }
+    }
+
+    private InputStream open(String uri) throws Exception {
+        if (uri.startsWith("http://") || uri.startsWith("https://")) {
+            String current = uri;
+            for (int i = 0; i <= REDIRECTS; i++) {
+                HttpURLConnection c = (HttpURLConnection) new URL(current).openConnection();
+                c.setConnectTimeout(CONNECT_MS);
+                c.setReadTimeout(READ_MS);
+                c.setInstanceFollowRedirects(true);
+                int code = c.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String next = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (next == null) return null;
+                    current = new URL(new URL(current), next).toString();
+                    continue;
+                }
+                return code == 200 ? c.getInputStream() : null;
+            }
+            return null;
+        }
+        return cr.openInputStream(android.net.Uri.parse(uri));
+    }
+
+    private static void trim(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long total = 0;
+        for (File f : files) total += f.length();
+        if (total <= DISK_CACHE_MAX) return;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        for (File f : files) {
+            if (total <= DISK_CACHE_MAX) break;
+            long len = f.length();
+            if (f.delete()) total -= len;
+        }
+    }
+
+    private static String hash(String uri) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(uri.getBytes("UTF-8"));
+            StringBuilder s = new StringBuilder(d.length * 2);
+            for (byte b : d) s.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+            return s.toString();
+        } catch (Exception e) {
+            return String.valueOf(uri.hashCode());
+        }
+    }
+}

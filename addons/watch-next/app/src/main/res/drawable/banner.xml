@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 16:9 banner: a filmstrip of three cards, the middle one playing, over a progress bar. Own art. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#101418" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#1B2530" android:pathData="M40,44h72v42h-72zM124,36h72v58h-72zM208,44h72v42h-72z" />
+    <path android:fillColor="#4FC3F7" android:pathData="M151,52l26,13l-26,13z" />
+    <path android:fillColor="#2A3542" android:pathData="M40,120h240v6h-240z" />
+    <path android:fillColor="#4FC3F7" android:pathData="M40,120h150v6h-150z" />
+</vector>
