@@ -10,7 +10,14 @@
   "icon_only_inputs": true,
   "wifi_status_color": true,
   "tile_menu": true,
-  "wallpaper": false,
+  "wallpaper": true,
+  "wallpaper_rotation_minutes": 60,
+  "wallpaper_moods": {
+    "morning": ["morning.jpg"],
+    "evening": ["evening.jpg"],
+    "night": ["night.jpg"]
+  },
   "wallpaper_dim": 10,
+  "wallpaper_order": "sequential",
   "reduced_motion": true
 }

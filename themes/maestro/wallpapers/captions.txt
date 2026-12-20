@@ -1,0 +1,3 @@
+morning.jpg	Mist in the valleys at first light
+evening.jpg	Dusk over the ridges, magenta to indigo
+night.jpg	A clear night full of stars
