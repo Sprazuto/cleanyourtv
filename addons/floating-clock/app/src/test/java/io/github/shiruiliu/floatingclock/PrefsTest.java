@@ -15,9 +15,9 @@ public class PrefsTest {
         assertEquals(Gravity.TOP | Gravity.END, Prefs.gravityFor(1));
         assertEquals(Gravity.BOTTOM | Gravity.START, Prefs.gravityFor(2));
         assertEquals(Gravity.BOTTOM | Gravity.END, Prefs.gravityFor(3));
-        // Out of range falls back to the default top right instead of crashing.
-        assertEquals(Gravity.TOP | Gravity.END, Prefs.gravityFor(4));
-        assertEquals(Gravity.TOP | Gravity.END, Prefs.gravityFor(-1));
+        // Out of range falls back to the default bottom left instead of crashing.
+        assertEquals(Gravity.BOTTOM | Gravity.START, Prefs.gravityFor(4));
+        assertEquals(Gravity.BOTTOM | Gravity.START, Prefs.gravityFor(-1));
     }
 
     @Test
@@ -36,8 +36,8 @@ public class PrefsTest {
     @Test
     public void everyCornerHasAName() {
         for (int i = 0; i < Prefs.CORNERS; i++) assertTrue(Prefs.cornerName(i).length() > 0);
-        assertEquals("Top right", Prefs.cornerName(1));
-        assertEquals("Medium", Prefs.sizeName(1));
+        assertEquals("Bottom left", Prefs.cornerName(2));
+        assertEquals("Small", Prefs.sizeName(0));
         assertEquals("Large", Prefs.sizeName(2));
     }
 }

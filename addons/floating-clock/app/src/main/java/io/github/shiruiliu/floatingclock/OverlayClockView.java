@@ -70,8 +70,8 @@ final class OverlayClockView extends View {
         colonW = cellW * 0.62f;
         Paint.FontMetrics fm = paint.getFontMetrics();
         baseline = -(fm.ascent + fm.descent) * 0.5f;
-        padX = 16f * dp;
-        padY = 10f * dp;
+        padX = 14f * dp;
+        padY = 8f * dp;
         slack = DRIFT_DP * dp;
         requestLayout();
     }

@@ -13,7 +13,7 @@ final class Prefs {
     static final String KEY_SIZE = "overlay_size";
     static final String KEY_OPACITY = "overlay_opacity";
 
-    /** Corners in cycle order: top left, top right, bottom left, bottom right. Default top right. */
+    /** Corners in cycle order: top left, top right, bottom left, bottom right. Default bottom left. */
     static final int CORNERS = 4;
     /** Clock text sizes in sp for Small / Medium / Large. */
     static final int[] TEXT_SP = {20, 28, 38};
@@ -36,11 +36,11 @@ final class Prefs {
     }
 
     static int corner(Context ctx) {
-        return clamp(get(ctx).getInt(KEY_CORNER, 1), CORNERS - 1);
+        return clamp(get(ctx).getInt(KEY_CORNER, 2), CORNERS - 1);
     }
 
     static int size(Context ctx) {
-        return clamp(get(ctx).getInt(KEY_SIZE, 1), TEXT_SP.length - 1);
+        return clamp(get(ctx).getInt(KEY_SIZE, 0), TEXT_SP.length - 1);
     }
 
     static int opacityIndex(Context ctx) {
@@ -62,10 +62,10 @@ final class Prefs {
     static int gravityFor(int corner) {
         switch (corner) {
             case 0: return Gravity.TOP | Gravity.START;
-            case 2: return Gravity.BOTTOM | Gravity.START;
+            case 1: return Gravity.TOP | Gravity.END;
             case 3: return Gravity.BOTTOM | Gravity.END;
-            case 1:
-            default: return Gravity.TOP | Gravity.END;
+            case 2:
+            default: return Gravity.BOTTOM | Gravity.START;
         }
     }
 
@@ -80,19 +80,19 @@ final class Prefs {
     static String cornerName(int corner) {
         switch (corner) {
             case 0: return "Top left";
-            case 2: return "Bottom left";
+            case 1: return "Top right";
             case 3: return "Bottom right";
-            case 1:
-            default: return "Top right";
+            case 2:
+            default: return "Bottom left";
         }
     }
 
     static String sizeName(int size) {
         switch (size) {
-            case 0: return "Small";
+            case 1: return "Medium";
             case 2: return "Large";
-            case 1:
-            default: return "Medium";
+            case 0:
+            default: return "Small";
         }
     }
 }
