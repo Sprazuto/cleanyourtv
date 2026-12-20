@@ -202,6 +202,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView raceKicker, raceHeadline, raceSessions, raceWhen;
     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
     private GameDay gameDay;
+    /** home_glance: info rows from the named add-ons, rotating in the same panel (static text allowed). */
+    private final List<GameDay> glances = new ArrayList<>();
     /** continue_watching: the content rows under the dock, or null when the key is off. */
     private ContentRows contentRows;
     /** READ_TV_LISTINGS was already asked for in this process: the dialog does not repeat until it is. */
@@ -603,6 +605,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         raceBar = findViewById(R.id.raceBar);
         racePager = findViewById(R.id.racePager);
         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
+        for (String pkg : cfg.homeGlance) {
+            GameDay glance = GameDay.create(this, pkg, handler, this::updatePanel, true);
+            if (glance != null) glances.add(glance);
+        }
         // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
         rotationStart = SystemClock.elapsedRealtime();
         showStats = cfg.showStats;
@@ -806,7 +812,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // game_day: the panel above the dock rides up with the cards instead of being covered by them, and fades
         // out by the time it reaches the clock. The grid's own offset is read, so a jump (Home, a restored focus)
         // lands right too.
-        if (gameDay != null) {
+        if (gameDay != null || !glances.isEmpty()) {
             View clockBlock = findViewById(R.id.leftBlock);
             grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
@@ -1105,7 +1111,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (openLibraryIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
-        if (gameDay != null && !stopped) gameDay.read();
+        if (!stopped) {
+            if (gameDay != null) gameDay.read();
+            for (GameDay glance : glances) glance.read();
+        }
         if (contentRows != null && !stopped) contentRows.read();
         grid.scrollToPosition(0);
         lastFocused = 0;
@@ -1186,6 +1195,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
+        for (GameDay glance : glances) glance.start();
         if (contentRows != null) {
             contentRows.start();
             askListingsPermission();
@@ -1376,6 +1386,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
         stopStats();
         if (gameDay != null) gameDay.stop();
+        for (GameDay glance : glances) glance.stop();
         if (contentRows != null) contentRows.stop();
         handler.removeCallbacks(turnTick);
         if (lamp != null) lamp.stop();
@@ -1461,6 +1472,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
+        for (GameDay glance : glances) glance.shutdown();
         if (contentRows != null) contentRows.shutdown();
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
@@ -2998,23 +3010,38 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * nothing animates, so the panel costs the GPU nothing between ticks.
      */
     /**
-     * The race panel's place under the clock. With game_day off it is exactly the F1 panel (updateRace). With it on,
-     * each team's next game takes a turn there, and the theme's F1 weekend is one more turn drawn as today.
+     * The race panel's place under the clock. With game_day and home_glance off it is exactly the F1 panel
+     * (updateRace). With them on, the add-ons' turns take it over — games and countdowns, and a home_glance
+     * provider's rows without times as rotating static text — and the theme's F1 weekend is one more turn
+     * drawn as today.
      */
     private void updatePanel() {
-        if (gameDay == null) {
+        if (gameDay == null && glances.isEmpty()) {
             updateRace();
             return;
         }
         handler.removeCallbacks(turnTick);
         long now = System.currentTimeMillis();
-        List<GameDay.Turn> games = gameDay.turns();
-        for (GameDay.Turn g : games) {
-            if (g.endMs <= now && now - lastEndedRead > MINUTE_MS) {
-                // A game is over: the add-on already has that team's next one.
-                lastEndedRead = now;
-                gameDay.read();
-                break;
+        List<GameDay> sources = new ArrayList<>(glances.size() + 1);
+        if (gameDay != null) sources.add(gameDay);
+        sources.addAll(glances);
+        List<GameDay.Turn> games = new ArrayList<>();
+        int seconds = GameDay.TURN_DEFAULT;
+        boolean secondsSet = false;
+        for (GameDay source : sources) {
+            List<GameDay.Turn> rows = source.turns();
+            games.addAll(rows);
+            if (!secondsSet) {
+                seconds = source.turnSeconds();
+                secondsSet = true;
+            }
+            for (GameDay.Turn g : rows) {
+                if (!g.timeless && g.endMs <= now && now - lastEndedRead > MINUTE_MS) {
+                    // A turn is over: the add-on already has the next one.
+                    lastEndedRead = now;
+                    source.read();
+                    break;
+                }
             }
         }
         RaceWeekend.State f1 = raceCalendar.isEmpty() ? null : RaceWeekend.at(raceCalendar, java.time.Instant.ofEpochMilli(now));
@@ -3023,7 +3050,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setVisibility(View.GONE);
             return;
         }
-        int seconds = gameDay.turnSeconds();
         long since = SystemClock.elapsedRealtime() - rotationStart;
         int on = GameDay.current(turns.size(), since, seconds);
         GameDay.Turn t = turns.get(on);
@@ -3039,18 +3065,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             bar.setColor(t.colour);
             raceBar.setBackground(bar);
             raceKicker.setText(t.topLine);
-            if (GameDay.live(t, now)) {
-                SpannableString live = new SpannableString("\u25CF  " + getString(R.string.game_live));
-                live.setSpan(new ForegroundColorSpan(RACE_RED), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                raceHeadline.setText(live);
+            if (t.timeless) {
+                // home_glance: the provider's text as it stands (weather, a headline), no countdown or date.
+                raceHeadline.setText(t.word);
+                raceWhen.setVisibility(View.GONE);
             } else {
-                String in = RaceWeekend.countdown(getResources(), GameDay.until(t, now));
-                raceHeadline.setText(t.word.isEmpty() ? in : getString(R.string.race_next, t.word, in));
+                if (GameDay.live(t, now)) {
+                    SpannableString live = new SpannableString("\u25CF  " + getString(R.string.game_live));
+                    live.setSpan(new ForegroundColorSpan(RACE_RED), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    raceHeadline.setText(live);
+                } else {
+                    String in = RaceWeekend.countdown(getResources(), GameDay.until(t, now));
+                    raceHeadline.setText(t.word.isEmpty() ? in : getString(R.string.race_next, t.word, in));
+                }
+                // The day and time the game starts, under its top line, with the bar beside both.
+                raceWhen.setText(GameDay.when(t.startMs, getString(R.string.date_format),
+                        ClockFormat.is24(this, clockFormat), Locale.getDefault(), java.time.ZoneId.systemDefault()));
+                raceWhen.setVisibility(View.VISIBLE);
             }
-            // The day and time the game starts, under its top line, with the bar beside both.
-            raceWhen.setText(GameDay.when(t.startMs, getString(R.string.date_format),
-                    ClockFormat.is24(this, clockFormat), Locale.getDefault(), java.time.ZoneId.systemDefault()));
-            raceWhen.setVisibility(View.VISIBLE);
             setRaceBarHeight(ViewGroup.LayoutParams.MATCH_PARENT);
             raceSessions.setVisibility(View.GONE);
             racePanel.setVisibility(View.VISIBLE);
