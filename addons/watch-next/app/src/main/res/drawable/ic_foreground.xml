@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A play card over a progress bar inside the adaptive icon's safe zone. Own art. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1B2530" android:pathData="M32,36h44v30h-44z" />
+    <path android:fillColor="#4FC3F7" android:pathData="M48,43l20,8l-20,8z" />
+    <path android:fillColor="#2A3542" android:pathData="M32,72h44v4h-44z" />
+    <path android:fillColor="#4FC3F7" android:pathData="M32,72h28v4h-28z" />
+</vector>

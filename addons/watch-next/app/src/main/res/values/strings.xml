@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Continue Watching</string>
+    <string name="row_watch_next">Continue watching</string>
+    <string name="need_permission">This app reads the rows your streaming apps publish. Allow access to TV listings when the TV asks, or run: pm grant io.github.sprazuto.watchnext android.permission.READ_TV_LISTINGS</string>
+    <string name="ask_again">Ask for the permission</string>
+    <string name="empty">Nothing publishes rows yet. Apps add to their channels as you watch.</string>
+    <string name="cant_open">Nothing on this TV opens that link.</string>
+    <plurals name="rows_published">
+        <item quantity="one">%1$d row published</item>
+        <item quantity="other">%1$d rows published</item>
+    </plurals>
+</resources>
