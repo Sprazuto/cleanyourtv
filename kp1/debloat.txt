@@ -1,0 +1,56 @@
+# SEI Robotics KP1 (device YYZ, Amlogic/Droidlogic + NES operator middleware), owner box
+# Android 14 (SDK 34), armeabi-v7a. Cross-checked against examples/dialog-viu-sei103dl
+# (the same NES package family on a SEI103DL) on 2026-12-20.
+#
+# Apply:   TV_HOST=192.168.100.201 tools/disable.sh kp1/debloat.txt
+# Undo:    TV_HOST=192.168.100.201 tools/restore.sh kp1/debloat.txt
+# Everything is DISABLED, not uninstalled. Comment out any line you want to keep.
+#
+# Kept on purpose (from the SEI103DL notes, same family): com.nes.blerc (Bluetooth
+# remote + pairing), com.nes.tvglobalkeyhandler (remote shortcut keys), com.nes.recents,
+# com.nes.coreservice, com.nes.leanbacklauncher.partnercustomizer, com.sei.hdmi.services
+# (HDMI), com.droidlogic.* (Amlogic settings/overlays), com.google.android.tungsten.
+# setupwraith (owns the saved Wi-Fi networks), inputmethod.latin (keyboard), Play Store,
+# Play Services, Bluetooth. The CleanYourTV launcher (com.gathin.tvhome) is Home already.
+
+# Telemetry, ads and operator remote management
+com.nes.skywayclient                        # NES Skyway: boot ads, silent installs; re-enable if OTA updates are wanted
+com.nes.bugreportsender                     # NES bug report sender (the SEI103DL list disables its twin com.nes.tvbugtracker)
+android.autoinstalls.config.sei             # Play auto-install of partner apps
+com.android.tv.feedbackconsent              # feedback consent flow
+com.google.android.tvrecommendations        # recommendation rows service
+com.android.adservices.api                  # Privacy Sandbox ad attribution API
+com.android.ondevicepersonalization.services # on-device ad personalization
+com.android.federatedcompute.services       # federated learning for ad personalization
+# com.android.sdksandbox is left alone: disable.sh counts it with the Android core and refuses it
+
+# Factory and phone leftovers
+com.utsmta.app                              # NES/UTStarcom factory test app
+com.android.cameraextensions                # camera extensions, no camera on this box
+com.android.dynsystem                       # Dynamic System Updates, a dev feature
+com.android.printspooler                    # print service, nothing to print to
+com.android.healthconnect.controller        # Health Connect, no health devices on a TV box
+com.android.health.connect.backuprestore    # Health Connect backup
+com.android.managedprovisioning             # work-profile provisioning, not used
+
+# Google preloads this box does not need
+com.google.android.youtube.tvmusic          # YouTube Music
+com.google.android.videos                   # Play Movies & TV
+com.google.android.play.games               # Play Games
+com.android.providers.calendar              # calendar provider, no calendar on a TV
+com.google.android.syncadapters.calendar    # calendar sync
+com.android.providers.contacts              # contacts provider
+com.android.dreams.basic                    # basic clock screensaver (the launcher has its own)
+
+# Optional, the SEI103DL list tested these without side effects. Uncomment what you
+# do not use, then re-run disable.sh.
+# com.google.android.apps.mediashell        # Chromecast built-in: casting TO this box stops
+# com.google.android.katniss                # Google voice search: the remote's Voice button dies
+# com.google.android.backdrop               # ambient screensaver; pick another first or none
+# com.google.android.marvin.talkback        # TalkBack screen reader
+# com.google.android.tts                    # text-to-speech (TalkBack needs it)
+# com.google.android.tv.remote.service      # phone-as-remote via the Google Home app
+# com.google.android.partnersetup           # partner setup leftovers
+# com.google.android.tvsetup.partnercustomizer
+# org.dtvkit.inputsource                    # Live Channels/DVB input; KP1 is HDMI-only but harmless kept
+# com.nes.seilivetv                         # SEI Live TV app: keep it if you watch it
