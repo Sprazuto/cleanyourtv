@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The TV banner: a sun over two horizon lines on a deep blue field. Drawn for this add-on. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#FF071627" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FF0D2137" android:pathData="M60,30h200a16,16 0,0 1,16 16v88a16,16 0,0 1,-16 16h-200a16,16 0,0 1,-16 -16v-88a16,16 0,0 1,16 -16z" />
+    <path android:fillColor="#FF42A5F5" android:pathData="M160,60m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.85" android:pathData="M96,96h128v5h-128z M112,112h96v5h-96z" />
+</vector>

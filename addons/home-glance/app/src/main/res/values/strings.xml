@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Home Glance</string>
+    <string name="subtitle">Weather, prayer times and headlines on the Home panel</string>
+
+    <string name="city">City</string>
+    <string name="country">Country</string>
+    <string name="weather_row">Weather</string>
+    <string name="prayer_row">Prayer times</string>
+    <string name="news_row">News headlines</string>
+    <string name="fetch_now">Fetch now</string>
+    <string name="fetching">Fetching</string>
+    <string name="footer">Updated %1$s · the launcher reads these through the provider; it never goes online</string>
+    <string name="failed">Last fetch: %1$s. Showing the saved copy.</string>
+    <string name="never">never</string>
+    <string name="none_yet">Nothing fetched yet. Press Fetch now, or wait for the next refresh.</string>
+
+    <string name="city_hint">Type the city, for example Bandung</string>
+    <string name="country_hint">Country, for example Indonesia</string>
+    <string name="save">Save</string>
+    <string name="ok">OK</string>
+</resources>
