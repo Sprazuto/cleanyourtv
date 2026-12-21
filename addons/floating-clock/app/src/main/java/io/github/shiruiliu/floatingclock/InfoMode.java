@@ -202,6 +202,10 @@ final class InfoMode {
     static final long GLANCE_GAP_MIN_MS = 45 * 60_000L;
     static final long GLANCE_GAP_SPAN_MS = 45 * 60_000L;
     static final long GLANCE_SHOW_MS = 10_000L;
+    /** Air quality above this ("Sedang" ends at 100) is worth pinning to the pill. */
+    static final int AIR_UNHEALTHY_MAX = 100;
+    /** A rain chance at or above this is worth pinning: the household plans around it. */
+    static final int RAIN_LIKELY_PCT = 50;
 
     /**
      * Whether {@code nowMs} sits inside one of the day's sparse glance windows for an item:
@@ -210,14 +214,67 @@ final class InfoMode {
      * GLANCE_GAP_MIN_MS apart — no bursts.
      */
     static boolean inGlanceWindow(long seed, long dayStartMs, long nowMs) {
+        return glanceWindowIndex(seed, dayStartMs, nowMs) >= 0;
+    }
+
+    /**
+     * Which of the day's sparse glance windows {@code nowMs} sits in, or -1 outside all of
+     * them. The index lets a caller key a flash per window: the same reading flashes once in
+     * every window instead of holding the pill for the whole day.
+     */
+    static int glanceWindowIndex(long seed, long dayStartMs, long nowMs) {
         long t = dayStartMs;
-        for (long i = 0; ; i++) {
+        for (int i = 0; ; i++) {
             t += GLANCE_GAP_MIN_MS + Math.floorMod(mix64(seed ^ dayStartMs ^ i),
                     GLANCE_GAP_SPAN_MS);
-            if (nowMs < t) return false;
-            if (nowMs < t + GLANCE_SHOW_MS) return true;
+            if (nowMs < t) return -1;
+            if (nowMs < t + GLANCE_SHOW_MS) return i;
             t += GLANCE_SHOW_MS;
         }
+    }
+
+    /**
+     * An ambient reading (air quality, rain, exchange rate) that is not worth pinning: it
+     * flashes once inside each sparse random glance window, and once more whenever the value
+     * itself changes — the reading is part of the flash key, so a new number is a new flash.
+     * A reading that matters (unhealthy air, a likely rain) comes back sticky instead and stays
+     * on screen until it stops mattering.
+     */
+    static Display ambient(int kind, int priority, String text, String icon, String source,
+            boolean important, long nowMs, ZoneId zone) {
+        if (text == null || text.isEmpty()) return null;
+        if (important) return new Display(kind, priority, text, icon, null, true);
+        int win = glanceWindowIndex(source.hashCode(), dayStartMs(nowMs, zone), nowMs);
+        if (win < 0) return null;
+        return new Display(kind, priority, text, icon, source + ":" + text + ":" + win, false);
+    }
+
+    /** The first whole number in a text ("AQI 97" → 97, "Hujan 43%" → 43), or -1. */
+    static int number(String text) {
+        if (text == null) return -1;
+        int i = 0;
+        int n = text.length();
+        while (i < n && !Character.isDigit(text.charAt(i))) i++;
+        int j = i;
+        while (j < n && Character.isDigit(text.charAt(j))) j++;
+        if (j == i) return -1;
+        try {
+            return Integer.parseInt(text.substring(i, j));
+        } catch (NumberFormatException tooLong) {
+            return -1;
+        }
+    }
+
+    /** Air quality worth pinning: above "Sedang", i.e. unhealthy for a sensitive group. */
+    static boolean airIsImportant(String text) {
+        int aqi = number(text);
+        return aqi >= 0 && aqi > AIR_UNHEALTHY_MAX;
+    }
+
+    /** Rain worth pinning: an even-or-better chance, so the household plans around it. */
+    static boolean rainIsImportant(String text) {
+        int pct = number(text);
+        return pct >= RAIN_LIKELY_PCT;
     }
 
     private static long mix64(long z) {

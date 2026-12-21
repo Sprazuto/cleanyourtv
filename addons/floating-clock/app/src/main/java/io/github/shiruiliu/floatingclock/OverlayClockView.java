@@ -560,18 +560,21 @@ final class OverlayClockView extends View {
                         break;
                     case "air":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_AIR))
-                            x.add(new InfoMode.Display(InfoMode.AIR, InfoMode.PRIO_AIR,
-                                    text, "air", null, true));
+                            add(x, InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, text,
+                                    "air", "air", InfoMode.airIsImportant(text), nowMs, zone));
                         break;
                     case "rain":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_RAIN))
-                            x.add(new InfoMode.Display(InfoMode.RAIN, InfoMode.PRIO_RAIN,
-                                    text, "rain", null, true));
+                            add(x, InfoMode.ambient(InfoMode.RAIN, InfoMode.PRIO_RAIN, text,
+                                    "rain", "rain", InfoMode.rainIsImportant(text), nowMs, zone));
                         break;
                     case "fx":
-                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_FX))
-                            x.add(new InfoMode.Display(InfoMode.FX, InfoMode.PRIO_FX,
-                                    text, "fx", null, true));
+                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_FX)) {
+                            // The rate is not important in itself, but a NEW rate is news: the
+                            // value is part of the flash key, so a change flashes once.
+                            add(x, InfoMode.ambient(InfoMode.FX, InfoMode.PRIO_FX, text,
+                                    "fx", "fx", false, nowMs, zone));
+                        }
                         break;
                     case "news":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_NEWS))

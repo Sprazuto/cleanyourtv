@@ -1,8 +1,12 @@
 package io.github.shiruiliu.floatingclock;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -315,5 +319,52 @@ public class InfoModeTest {
         // The sticky rows keep their numbers only; those are the ones always on screen.
         assertEquals("AQI 96", InfoMode.compact("air", "AQI 96 · Sedang"));
         assertEquals("18.420", InfoMode.compact("fx", "USD→IDR 18.420 · 18 Des"));
+    }
+
+    @Test
+    public void importantReadingsComeBackSticky() {
+        // Air above "Sedang" and a likely rain are worth pinning; the thresholds are the agreement.
+        assertFalse(InfoMode.airIsImportant("AQI 100"));
+        assertTrue(InfoMode.airIsImportant("AQI 101"));
+        assertFalse(InfoMode.rainIsImportant("Hujan 49%"));
+        assertTrue(InfoMode.rainIsImportant("Hujan 50%"));
+        assertFalse(InfoMode.airIsImportant(""));
+        assertFalse(InfoMode.airIsImportant(null));
+        assertEquals(97, InfoMode.number("AQI 97"));
+        assertEquals(-1, InfoMode.number("Sedang"));
+    }
+
+    @Test
+    public void ambientFlashHappensInEachGlanceWindowAndOnEveryNewValue() {
+        ZoneId zone = ZoneId.of("Asia/Jakarta");
+        long dayStart = Instant.parse("2026-12-21T17:00:00Z").toEpochMilli(); // 00:00 WIB
+        // Find the first glance window of the day for this source (windows are 10 s wide, so
+        // step in seconds rather than minutes).
+        long t = -1;
+        for (long s = 1; s < 120 * 60; s += 2) {
+            long at = dayStart + s * 1_000L;
+            if (InfoMode.glanceWindowIndex("air".hashCode(), dayStart, at) >= 0) { t = at; break; }
+        }
+        assertTrue("no glance window found in the first two hours", t > 0);
+        // Inside a window: a flash, keyed by source+value+window so it shows once and leaves.
+        InfoMode.Display in = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
+                "air", "air", false, t, zone);
+        assertNotNull(in);
+        assertFalse(in.sticky);
+        InfoMode.Display again = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
+                "air", "air", false, t + 1_000L, zone);
+        assertEquals(in.key, again.key);
+        // A new reading is a new flash, even in the same window.
+        InfoMode.Display changed = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 88",
+                "air", "air", false, t + 1_000L, zone);
+        assertNotEquals(in.key, changed.key);
+        // Outside every window: nothing, which is what keeps the pill quiet all day.
+        assertEquals(null, InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
+                "air", "air", false, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone));
+        // An important reading ignores the windows and stays pinned.
+        InfoMode.Display bad = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 160",
+                "air", "air", true, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone);
+        assertNotNull(bad);
+        assertTrue(bad.sticky);
     }
 }
