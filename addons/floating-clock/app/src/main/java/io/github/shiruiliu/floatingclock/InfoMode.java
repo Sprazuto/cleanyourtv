@@ -248,14 +248,16 @@ final class InfoMode {
         }
         if (!inGlanceWindow(startMs, dayStartMs(nowMs, zone), nowMs)) return null;
         String text = nowMs < startMs ? Reminders.timeText(startMs, zone, hour24)
-                : Emoji.clip(title, 14);
+                : Emoji.clip(title, 40);
         return new Display(EVENT, PRIO_LATER, text, null, "ev:" + startMs, false);
     }
 
     /**
-     * The pill's compact form of a provider row: the drawn icon carries the meaning, so the
-     * text keeps only the numbers — "AQI 96", "Hujan 48%", "18.420" — never a full sentence.
-     * Headlines and warnings clip to a few words; anything unrecognised keeps its head.
+     * The pill's compact form of a STICKY row — the ones that stay lit (weather, air, rain, FX):
+     * the drawn icon carries the meaning, so the text keeps only the numbers — "AQI 96",
+     * "Hujan 48%", "18.420" — never a full sentence. Transient rows (a headline, a warning, a
+     * quake, a notification) are deliberately left long: they flash for a few seconds and leave,
+     * so the reader needs the sentence, not a fragment.
      */
     static String compact(String source, String text) {
         if (text == null || text.isEmpty()) return "";
@@ -270,14 +272,10 @@ final class InfoMode {
             case "rain":
                 // "AQI 96 · Sedang" / "Hujan 48% · 21.00" → drop the trailing clause.
                 return head(text);
-            case "quake":
-                return Emoji.clip(text, 20);
-            case "warn":
-                return Emoji.clip(text, 26);
-            case "news":
-                return Emoji.clip(text, 34);
             default:
-                return Emoji.clip(text, 40);
+                // Transient content keeps its words; the pill ellipsises only when the width
+                // truly runs out.
+                return Emoji.strip(text);
         }
     }
 
@@ -295,7 +293,7 @@ final class InfoMode {
         long end = endMs > 0 ? endMs : startMs + 24 * 3_600_000L;
         if (nowMs < startMs || nowMs >= end) return null;
         if (!inGlanceWindow(startMs, dayStartMs(nowMs, zone), nowMs)) return null;
-        return new Display(HOLIDAY, PRIO_LATER, Emoji.clip(title, 20), "holiday",
+        return new Display(HOLIDAY, PRIO_LATER, Emoji.clip(title, 40), "holiday",
                 "hol:" + startMs, false);
     }
 

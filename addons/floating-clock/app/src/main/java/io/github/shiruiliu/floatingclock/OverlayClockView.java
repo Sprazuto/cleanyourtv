@@ -41,8 +41,12 @@ final class OverlayClockView extends View {
     private static final float MAX_PILL_FRAC = 0.62f;
     /** Island mode: a notification line may take at most this many text heights of width. */
     private static final float NOTIFY_W_SP = 9f;
-    /** Characters the compact styles keep of a notification (island keeps the full clip). */
-    private static final int NOTIFY_CLIP_COMPACT = 24;
+    /**
+     * Characters a notification keeps before the ellipsis, in the compact styles and in island
+     * mode. A notification only flashes for a few seconds, so it is allowed to be a full
+     * sentence: a fragment the reader cannot finish is worse than a wide pill.
+     */
+    private static final int NOTIFY_CLIP_COMPACT = 60;
 
     private final TextPaint paint =
             new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -493,7 +497,7 @@ final class OverlayClockView extends View {
         if (Prefs.infoNotify(ctx)) {
             NotifyService.Note note = NotifyService.current();
             if (note != null && !note.text.isEmpty()) {
-                String text = island ? Emoji.clip(note.text, 72) : Emoji.clip(note.text, NOTIFY_CLIP_COMPACT);
+                String text = Emoji.clip(note.text, NOTIFY_CLIP_COMPACT);
                 x.add(new InfoMode.Display(InfoMode.NOTIFY, InfoMode.PRIO_NOTIFY, text, null,
                         "n:" + note.key, false));
             }

@@ -302,18 +302,18 @@ public class InfoModeTest {
     }
 
     @Test
-    public void compactClipsLongTextToAFewWords() {
+    public void transientTextKeepsItsWords() {
+        // A headline only flashes for a few seconds: the reader needs the sentence, not a
+        // fragment — so nothing is clipped away for being "too long".
         String news = "H-4 Natal 2026, Pelabuhan Ciwandan Terpantau Lengang "
                 + "dan Arus Keluar Meningkat Drastis";
-        String c = InfoMode.compact("news", news);
-        assertTrue(c.length() <= 36);
-        assertTrue(c.endsWith("…"));
-        String warn = InfoMode.compact("warn",
-                "Peringatan Dini Cuaca: Gelombang Tinggi dan Angin Kencang");
-        assertTrue(warn.length() <= 27);
-        String quake = InfoMode.compact("quake", "M5.2 · Sumatera Barat");
-        assertTrue(quake.length() <= 21);
-        // A short row is untouched.
-        assertEquals("M5.1", InfoMode.compact("quake", "M5.1"));
+        assertEquals(news, InfoMode.compact("news", news));
+        String warn = "Peringatan Dini Cuaca: Gelombang Tinggi dan Angin Kencang";
+        assertEquals(warn, InfoMode.compact("warn", warn));
+        assertEquals("M5.2 · Sumatera Barat",
+                InfoMode.compact("quake", "M5.2 · Sumatera Barat"));
+        // The sticky rows keep their numbers only; those are the ones always on screen.
+        assertEquals("AQI 96", InfoMode.compact("air", "AQI 96 · Sedang"));
+        assertEquals("18.420", InfoMode.compact("fx", "USD→IDR 18.420 · 18 Des"));
     }
 }
