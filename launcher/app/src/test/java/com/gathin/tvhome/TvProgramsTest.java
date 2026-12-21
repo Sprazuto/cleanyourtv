@@ -109,4 +109,34 @@ public class TvProgramsTest {
         assertEquals(1, kept.size());
         assertEquals("channel-4", kept.get(0).key);
     }
+
+    // ---- forPackage (the contextual panel's per-app cards) ----
+
+    @Test public void forPackageCollectsThatAppsCardsAcrossRowsInOrder() {
+        List<TvPrograms.Row> rows = new ArrayList<>(Arrays.asList(
+                row("watch-next", "netflix", "prime"),
+                row("channel-9", "prime", "prime"),
+                row("channel-4", "spotify")));
+        List<TvPrograms.Item> found = TvPrograms.forPackage(rows, "prime", 6);
+        assertEquals(3, found.size());
+        assertEquals(rows.get(0).items.get(1), found.get(0));   // watch-next card first
+        assertEquals(rows.get(1).items.get(1), found.get(2));
+    }
+
+    @Test public void forPackageIsEmptyForAnAppThatPublishesNothing() {
+        List<TvPrograms.Row> rows = new ArrayList<>(Arrays.asList(
+                row("channel-9", "prime"), row("channel-4", "spotify")));
+        // YouTube on the owner's set: publishes nothing, so the panel shows the honest fallback.
+        assertTrue(TvPrograms.forPackage(rows, "youtube", 6).isEmpty());
+        assertTrue(TvPrograms.forPackage(rows, null, 6).isEmpty());
+    }
+
+    @Test public void forPackageHonoursTheCardLimit() {
+        List<TvPrograms.Item> items = new ArrayList<>();
+        for (int i = 0; i < 10; i++) items.add(card("prime"));
+        List<TvPrograms.Row> rows = new ArrayList<>();
+        rows.add(new TvPrograms.Row("channel-9", "channel-9", items));
+        assertEquals(6, TvPrograms.forPackage(rows, "prime", 6).size());
+        assertTrue(TvPrograms.forPackage(rows, "prime", 0).isEmpty());
+    }
 }

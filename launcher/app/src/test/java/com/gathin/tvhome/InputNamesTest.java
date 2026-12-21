@@ -6,18 +6,18 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 public class InputNamesTest {
-    @Test public void philipsTypeBecomesAnEmoji() {
-        assertEquals("🎮 Xbox", InputNames.tidy("Xbox&GAME_CONSOLE"));
-        assertEquals("🎮 Switch", InputNames.tidy("Switch &GAME_CONSOLE"));
-        assertEquals("💻 Ordinateur", InputNames.tidy("Ordinateur&COMPUTER"));
+    @Test public void thePhilipsTypeIsTakenOff() {
+        assertEquals("Xbox", InputNames.tidy("Xbox&GAME_CONSOLE"));
+        assertEquals("Switch", InputNames.tidy("Switch &GAME_CONSOLE"));
+        assertEquals("Ordinateur", InputNames.tidy("Ordinateur&COMPUTER"));
     }
 
     @Test public void anUnknownTypeLeavesTheNameAlone() {
         assertEquals("Box", InputNames.tidy("Box&SOMETHING_NEW"));
     }
 
-    @Test public void aTypeWithNoNameIsJustItsEmoji() {
-        assertEquals("🎮", InputNames.tidy("&GAME_CONSOLE"));
+    @Test public void aTypeWithNoNameIsNoName() {
+        assertNull(InputNames.tidy("&GAME_CONSOLE"));
     }
 
     @Test public void theTextNullAndBlanksAreNoName() {

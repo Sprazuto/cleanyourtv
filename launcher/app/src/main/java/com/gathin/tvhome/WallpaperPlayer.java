@@ -206,9 +206,8 @@ final class WallpaperPlayer {
     }
 
     /**
-     * Small light text under the top-right buttons, above everything else and never focusable. It sits a gap
-     * below the buttons' row rather than flush against it; the offset is fixed, so a taller top bar (font scale,
-     * an extra date line) eats into that gap — and it has to stay clear of the clock block and of the tiles.
+     * Small light text in the bottom-right corner, above everything else and never focusable — the bottom-left
+     * corner's counterpart to the floating clock. Scrolling rows fade it out (scrolledAway).
      */
     private static TextView makeCaption(Context context, FrameLayout root) {
         float dp = context.getResources().getDisplayMetrics().density;
@@ -233,9 +232,9 @@ final class WallpaperPlayer {
             // the system font is fine
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        params.topMargin = Math.round(137 * dp) - pad;
-        params.setMarginEnd(Math.round(62 * dp) - pad);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+        params.bottomMargin = Math.round(24 * dp) - pad;
+        params.setMarginEnd(Math.round(56 * dp) - pad);
         // In a holder of its own, so scrolling can fade it (scrolledAway) without fighting the picture-change fade.
         FrameLayout holder = new FrameLayout(context);
         holder.addView(text, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,

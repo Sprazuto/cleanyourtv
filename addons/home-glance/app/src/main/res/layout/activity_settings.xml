@@ -11,21 +11,43 @@
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_below="@id/title" android:layout_marginTop="2dp" android:text="@string/subtitle" />
 
-    <LinearLayout android:id="@+id/actions"
-        android:layout_width="300dp" android:layout_height="wrap_content"
-        android:layout_alignParentEnd="true" android:layout_below="@id/sub" android:layout_marginTop="24dp"
-        android:orientation="vertical">
-        <TextView android:id="@+id/city" style="@style/Button"
-            android:layout_width="match_parent" android:layout_height="wrap_content" />
-        <TextView android:id="@+id/weather" style="@style/Button"
-            android:layout_width="match_parent" android:layout_height="wrap_content" />
-        <TextView android:id="@+id/prayer" style="@style/Button"
-            android:layout_width="match_parent" android:layout_height="wrap_content" />
-        <TextView android:id="@+id/news" style="@style/Button"
-            android:layout_width="match_parent" android:layout_height="wrap_content" />
-        <TextView android:id="@+id/fetch" style="@style/Button"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/fetch_now" />
-    </LinearLayout>
+    <ScrollView android:id="@+id/actionsScroll"
+        android:layout_width="300dp" android:layout_height="match_parent"
+        android:layout_alignParentEnd="true" android:layout_below="@id/sub" android:layout_above="@id/footer"
+        android:layout_marginTop="24dp" android:scrollbars="none">
+        <LinearLayout android:id="@+id/actions"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView android:id="@+id/city" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/weather" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/prayer" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/news" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/warn" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/warnarea" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/quake" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/quakemin" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/quakearea" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/air" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/rain" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/fx" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/fxpair" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <TextView android:id="@+id/fetch" style="@style/Button"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/fetch_now" />
+        </LinearLayout>
+    </ScrollView>
 
     <TextView android:id="@+id/footer" style="@style/Sub"
         android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -33,7 +55,7 @@
 
     <ScrollView android:id="@+id/scroll"
         android:layout_width="match_parent" android:layout_height="match_parent"
-        android:layout_below="@id/sub" android:layout_toStartOf="@id/actions" android:layout_above="@id/footer"
+        android:layout_below="@id/sub" android:layout_toStartOf="@id/actionsScroll" android:layout_above="@id/footer"
         android:layout_marginTop="20dp" android:layout_marginEnd="28dp" android:clipToPadding="false"
         android:padding="4dp" android:scrollbars="none">
         <LinearLayout android:id="@+id/list"
@@ -42,7 +64,7 @@
 
     <TextView android:id="@+id/empty"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_below="@id/sub" android:layout_toStartOf="@id/actions"
+        android:layout_below="@id/sub" android:layout_toStartOf="@id/actionsScroll"
         android:layout_marginTop="28dp" android:layout_marginEnd="28dp"
         android:textSize="16sp" android:textColor="#BFFFFFFF" android:lineSpacingMultiplier="1.3"
         android:text="@string/none_yet" android:visibility="gone" />

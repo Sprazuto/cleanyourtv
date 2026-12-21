@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
+import android.view.View;
 import android.widget.ImageView;
 
 import java.io.File;
@@ -49,24 +50,51 @@ final class PosterLoader {
         cr = ctx.getContentResolver();
     }
 
+    /** Receives the decoded bitmap on the main thread once it is in the memory cache. */
+    interface Sink {
+        void set(Bitmap b);
+    }
+
     /** Load uri into view, sampled to about width x height px. Safe to call for every card. */
     void load(final String uri, final ImageView view, final int width, final int height) {
+        load(uri, view, width, height, null);
+    }
+
+    /** As load, then runs onSet on the main thread once the view actually holds the bitmap. */
+    void load(final String uri, final ImageView view, final int width, final int height,
+              final Runnable onSet) {
+        load(uri, width, height, view, view::setImageBitmap, onSet);
+    }
+
+    /**
+     * As load, but hands the bitmap to sink for views that compose it themselves; tagView's tag
+     * marks the pending uri so a stale fetch finishing late cannot overwrite newer art.
+     */
+    void load(final String uri, final int width, final int height, final View tagView,
+              final Sink sink, final Runnable onSet) {
         if (uri == null) return;
-        view.setTag(uri);
-        Bitmap hit = mem.get(uri);
+        tagView.setTag(uri);
+        // Keyed by uri AND target size: a bitmap sampled for a small card must never be
+        // served to the fullscreen backdrop, or it gets stretched past its resolution.
+        final String key = uri + "@" + width + "x" + height;
+        Bitmap hit = mem.get(key);
         if (hit != null) {
-            view.setImageBitmap(hit);
+            sink.set(hit);
+            if (onSet != null) onSet.run();
             return;
         }
         try {
             pool.execute(() -> {
-                Bitmap b = mem.get(uri);
+                Bitmap b = mem.get(key);
                 if (b == null) b = fetch(uri, width, height);
                 if (b != null) {
-                    mem.put(uri, b);
+                    mem.put(key, b);
                     final Bitmap done = b;
                     main.post(() -> {
-                        if (uri.equals(view.getTag())) view.setImageBitmap(done);
+                        if (uri.equals(tagView.getTag())) {
+                            sink.set(done);
+                            if (onSet != null) onSet.run();
+                        }
                     });
                 }
             });
@@ -112,7 +140,8 @@ final class PosterLoader {
                 sample *= 2;
             }
             opts.inSampleSize = sample;
-            return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+            Bitmap out = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+            return out;
         } catch (Exception | OutOfMemoryError e) {
             return null;
         }

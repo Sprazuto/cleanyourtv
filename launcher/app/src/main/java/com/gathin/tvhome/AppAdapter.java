@@ -66,10 +66,6 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         void onLibraryUp();
         /** A tile whose launch_actions entry is "input:<id>": switch to that TV input instead of opening an app. */
         void onOpenInput(String inputId);
-        /** A continue_watching card took focus (rowPosition: the row item's adapter position). */
-        void onContentCardFocused(int rowPosition, View card);
-        /** A d-pad direction on a continue_watching card. Return true when handled. */
-        boolean onContentCardKey(int rowPosition, int cardIndex, int keyCode);
     }
 
     static final class Entry {
@@ -228,9 +224,6 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** Packages drawn from their icon and name even when they have a banner (config.xml icon_tiles). */
     private final Set<String> iconTiles;
     private final List<Entry> items = new ArrayList<>();
-    /** continue_watching rows (ContentRows): full-span items right under the dock, none while reordering. */
-    private List<TvPrograms.Row> contentRows = Collections.emptyList();
-    private ContentRows rowSource;
 
     AppAdapter(Context ctx, TileListener listener, int dockSize, Config cfg) {
         this.ctx = ctx;
@@ -423,13 +416,6 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             });
             return new RecyclerView.ViewHolder(row) { };
         }
-        if (viewType == 2) {
-            float density2 = parent.getResources().getDisplayMetrics().density;
-            int width2 = parent.getWidth() > 0 ? parent.getWidth() : parent.getMeasuredWidth();
-            int inner2 = width2 - parent.getPaddingLeft() - parent.getPaddingRight();
-            int w2 = tileWidthPx(inner2, parent.getHeight(), dockSize, rowsBelowDock, dockTitle, dockRow, density2);
-            return rowSource.createRowHolder(parent, w2, tileHeightPx(w2));
-        }
         View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_app, parent, false);
         float density = parent.getResources().getDisplayMetrics().density;
         int width = parent.getWidth() > 0 ? parent.getWidth() : parent.getMeasuredWidth();
@@ -478,12 +464,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @SuppressWarnings("deprecation")
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         if (isLibraryAt(position)) return;
-        if (isRowAt(position)) {
-            rowSource.bindRow(holder, contentRows.get(position - rowBase()));
-            return;
-        }
         Holder h = (Holder) holder;
-        Entry e = items.get(itemIndex(position));
+        Entry e = items.get(position);
         if (e.kind == Entry.EMPTY) {
             // A free dock slot keeps its place in the row and the band, but shows nothing and takes no focus.
             h.card.setVisibility(View.INVISIBLE);
@@ -497,11 +479,11 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         h.card.setVisibility(View.VISIBLE);
         h.card.setFocusable(true);
-        h.name.setText(e.name);
-        // The dock has no labels, unless always_show_names asks for them (DockDecoration then makes room in the band).
-        // In a single row every tile is the dock's kind: the big title above names it.
+        h.name.setText(Emoji.strip(e.name));
+        // always_show_names off: the label still draws, at alpha 0, so the focused tile can fade its
+        // name in under the tile. In a single row every tile is the dock's kind: the big title above names it.
         boolean dockKind = DockSlots.inDockRow(dockRow, singleRow, position, dockSize);
-        h.name.setVisibility(dockKind && restNameAlpha == 0f ? View.INVISIBLE : View.VISIBLE);
+        h.name.setVisibility(dockKind && singleRow && restNameAlpha == 0f ? View.INVISIBLE : View.VISIBLE);
         h.inDock = dockKind;
         boolean focused = h.card.isFocused();   // a rebind after reload() can hit the focused tile
         h.name.setAlpha(focused ? 1f : restNameAlpha);
@@ -529,7 +511,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.banner.setVisibility(View.GONE);
             h.icon.setImageDrawable(e.icon);
             h.icon.setVisibility(View.VISIBLE);
-            h.label.setText(e.label);
+            h.label.setText(Emoji.strip(e.label));
             h.label.setVisibility(uniformTiles ? View.GONE : View.VISIBLE);
         }
         h.card.setOnClickListener(v -> launch(e));
@@ -589,84 +571,43 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public int getItemCount() {
-        return items.size() + rowCount() + (showLibrary ? 1 : 0);
+        return items.size() + (showLibrary ? 1 : 0);
     }
 
     int appCount() { return items.size(); }
 
-    /**
-     * The continue_watching rows: one full-span item each, right under the dock's last grid row
-     * (rowBase..rowBase+n-1), so every tile position past them maps to items[p - n]. Gone while
-     * reordering (every position then holds a tile that can move) and in the single-row layout, whose
-     * one span cannot take them.
-     */
-    int rowCount() {
-        return reordering || singleRow ? 0 : contentRows.size();
+    /** The first adapter position after the dock's last grid row: where the tile grid below it starts. */
+    int dockEnd() {
+        int end = Math.max(docked + emptySlots, dockSize);
+        return ((end - 1) / dockSize + 1) * dockSize;
     }
 
-    /** The first adapter position after the dock's last grid row: where the row block goes. */
-    int rowBase() {
-        int dockEnd = Math.max(docked + emptySlots, dockSize);
-        return ((dockEnd - 1) / dockSize + 1) * dockSize;
-    }
-
-    boolean isRowAt(int position) {
-        return position >= rowBase() && position < rowBase() + rowCount();
-    }
-
-    /** The items index an adapter position holds; only for positions that are tiles. */
-    private int itemIndex(int position) {
-        int base = rowBase();
-        return position < base + rowCount() ? position : position - rowCount();
-    }
-
-    /** The adapter position an items index sits at (the row block shifts it once it is past the dock). */
-    private int adapterPosition(int index) {
-        return index < rowBase() ? index : index + rowCount();
-    }
-
-    /** The first tile position below the row block (rowBase when there are no rows). */
-    int firstTileBelowRows() {
-        return rowBase() + rowCount();
-    }
-
-    /** The adapter position of the last tile (items.size()-1 mapped); -1 when there are no tiles. */
+    /** The adapter position of the last tile; -1 when there are no tiles. */
     int lastTilePosition() {
-        return items.isEmpty() ? -1 : adapterPosition(items.size() - 1);
+        return items.size() - 1;
     }
 
     /** The adapter position of the App library row (getItemCount()-1 when it is shown). */
     int libraryPosition() {
-        return items.size() + rowCount();
+        return items.size();
     }
 
-    /** The grid column a tile position sits in (itemIndex, so the row block does not offset it). */
+    /** The grid column a tile position sits in. */
     int columnAt(int position) {
-        return itemIndex(position) % dockSize;
+        return position % dockSize;
     }
 
     int dockSlots() {
         return dockSize;
     }
 
-    /** The provider rows the next binds draw (ContentRows pushes them on the main thread). */
-    void setContentRows(List<TvPrograms.Row> rows) {
-        contentRows = rows;
-        notifyDataSetChanged();
-    }
+    boolean isLibraryAt(int position) { return showLibrary && position == items.size(); }
 
-    /** The feature's card widgets; null when continue_watching is off (rows then never exist). */
-    void setRowSource(ContentRows source) {
-        rowSource = source;
-    }
-
-    boolean isLibraryAt(int position) { return showLibrary && position == items.size() + rowCount(); }
-
-    /** A grid item that takes the whole width: a continue_watching row or the App library row. */
-    boolean fullSpanAt(int position) { return isRowAt(position) || isLibraryAt(position); }
+    /** A grid item that takes the whole width: the App library row. */
+    boolean fullSpanAt(int position) { return isLibraryAt(position); }
 
     @Override public int getItemViewType(int position) {
-        return isRowAt(position) ? 2 : isLibraryAt(position) ? 1 : 0;
+        return isLibraryAt(position) ? 1 : 0;
     }
 
     boolean containsPackage(String pkg) {
@@ -677,8 +618,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @Override
     public long getItemId(int position) {
         if (isLibraryAt(position)) return Long.MIN_VALUE;
-        if (isRowAt(position)) return Long.MIN_VALUE + 1 + contentRows.get(position - rowBase()).key.hashCode();
-        return items.get(itemIndex(position)).component.flattenToShortString().hashCode();
+        return items.get(position).component.flattenToShortString().hashCode();
     }
 
     /** Uses this saved order and dock size from the next reload() (Order.ranks, Order.docked). */
@@ -699,10 +639,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** Reorder mode on or off; takes effect at the next reload() (empty dock slots are left out while on). */
     void setReordering(boolean on) {
-        int had = rowCount();
         reordering = on;
-        // The rows are not tiles and cannot be carried or moved: they leave while the mode is on.
-        if (rowCount() != had) notifyDataSetChanged();
     }
 
     boolean hasEmptySlots() {
@@ -737,18 +674,17 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
     }
 
-    /** Stable key for the app at a position (its component), or null for a row position. */
+    /** Stable key for the app at a position (its component). */
     String keyAt(int position) {
-        if (position < 0 || isRowAt(position)) return null;
-        int i = itemIndex(position);
-        return i < items.size() ? items.get(i).component.flattenToShortString() : null;
+        return position >= 0 && position < items.size()
+                ? items.get(position).component.flattenToShortString() : null;
     }
 
     /** Adapter position of the app with this key, or -1 when it is gone. */
     int positionOf(String key) {
         if (key == null) return -1;
         for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).component.flattenToShortString().equals(key)) return adapterPosition(i);
+            if (items.get(i).component.flattenToShortString().equals(key)) return i;
         }
         return -1;
     }
@@ -760,28 +696,21 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** A position focus can land on: an empty dock slot gives the last dock app. */
     int focusablePosition(int position) {
-        if (isRowAt(position)) return position;
-        return adapterPosition(DockSlots.focusable(itemIndex(position), docked, emptySlots));
+        return DockSlots.focusable(position, docked, emptySlots);
     }
 
     String labelAt(int position) {
-        if (position < 0 || isRowAt(position)) return "";
-        int i = itemIndex(position);
-        return i < items.size() ? items.get(i).label : "";
+        return position >= 0 && position < items.size() ? items.get(position).label : "";
     }
 
     String packageAt(int position) {
-        if (position < 0 || isRowAt(position)) return null;
-        int i = itemIndex(position);
-        return i < items.size() ? items.get(i).pkg : null;
+        return position >= 0 && position < items.size() ? items.get(position).pkg : null;
     }
 
     /** The tile's artwork, its banner or else its icon, for the cinematic shelf's backdrop (HeroArt). */
     Drawable artworkAt(int position) {
-        if (position < 0 || isRowAt(position)) return null;
-        int i = itemIndex(position);
-        if (i >= items.size()) return null;
-        Entry e = items.get(i);
+        if (position < 0 || position >= items.size()) return null;
+        Entry e = items.get(position);
         return e.banner != null ? e.banner : e.icon;
     }
 
@@ -791,10 +720,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** A vivid colour sampled from the app's banner (or icon), cached per entry; a card's accent when it set one. */
     int ambientColorAt(int position) {
-        if (position < 0 || isRowAt(position)) return 0xFF444444;
-        int i = itemIndex(position);
-        if (i >= items.size()) return 0xFF444444;
-        Entry e = items.get(i);
+        if (position < 0 || position >= items.size()) return 0xFF444444;
+        Entry e = items.get(position);
         if (e.ambient == 0) {
             e.ambient = uniformTiles && e.banner == null ? dominantColor(e.icon) : vividColor(e.banner != null ? e.banner : e.icon);
         }
@@ -1012,14 +939,14 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return Color.HSVToColor(hsv);
     }
 
-    /** Corner radius for a tile of this width: 26dp at the design width, proportionally less when smaller. */
+    /** Corner radius for a tile of this width: 18dp at the design width, proportionally less when smaller. */
     static float cornerRadius(int tileWidthPx, float density) {
-        return 26f * density * Math.min(1f, tileWidthPx / (DESIGN_W_DP * density));
+        return 18f * density * Math.min(1f, tileWidthPx / (DESIGN_W_DP * density));
     }
 
-    /** The tighter radius of a continue_watching card: 20dp at the design width, scaled like cornerRadius. */
+    /** The radius of a continue_watching card: 18dp at the design width, scaled like cornerRadius. */
     static float cardRadius(int cardWidthPx, float density) {
-        return 20f * density * Math.min(1f, cardWidthPx / (DESIGN_W_DP * density));
+        return 18f * density * Math.min(1f, cardWidthPx / (DESIGN_W_DP * density));
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

@@ -35,12 +35,11 @@ final class Background {
     /** Settings' Fetch now: skip the staleness gate by marking everything due. */
     static void fetchNow(Context ctx) {
         Context app = ctx.getApplicationContext();
-        new Repository(app).prefs().edit()
-                .putLong("ok_weather", 0).putLong("ok_prayer", 0)
-                .putLong("ok_feed0", 0).putLong("ok_feed1", 0).putLong("ok_feed2", 0)
-                .putLong("bad_weather", 0).putLong("bad_prayer", 0)
-                .putLong("bad_feed0", 0).putLong("bad_feed1", 0).putLong("bad_feed2", 0)
-                .apply();
+        String[] keys = {"weather", "prayer", "feed0", "feed1", "feed2",
+                "warn", "quake", "air", "rain", "fx"};
+        android.content.SharedPreferences.Editor e = new Repository(app).prefs().edit();
+        for (String key : keys) e.putLong("ok_" + key, 0).putLong("bad_" + key, 0);
+        e.apply();
         refresh(app);
     }
 }

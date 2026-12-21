@@ -22,7 +22,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
 
     /** Extra band below the tiles for their names (always_show_names), in px. */
     private final float namesRoom;
-    /** Light glass like the top bar's pills (config.xml dock_glass): a white tint that fades downwards. */
+    /** Dark frosted glass like the dashboard's panels (config.xml dock_glass): the wallpaper shows through it. */
     private final boolean lightGlass;
     /** Padding all round the tiles equal to the gap between them (config.xml dock_even_padding). */
     private final boolean evenPadding;
@@ -58,7 +58,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(density);
-        edge.setColor(lightGlass ? 0x45FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
+        edge.setColor(lightGlass ? 0x1AFFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
     }
 
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
@@ -141,8 +141,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         }
         rect.bottom += namesRoom;
         if (lightGlass && (rect.top != shaderTop || rect.bottom != shaderBottom)) {
-            // The pills' glass (pill_bg: white, 18% fading to 8%), a little fainter over this much larger area.
-            band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom, 0x2DFFFFFF, 0x12FFFFFF,
+            // The dashboard's dark frosted glass (pill_bg: #14101C at ~55%), easing a little darker downwards.
+            band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom, 0x8C14101C, 0x6B14101C,
                     Shader.TileMode.CLAMP));
             shaderTop = rect.top;
             shaderBottom = rect.bottom;

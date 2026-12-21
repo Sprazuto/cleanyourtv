@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One content card of a continue_watching row: the program's poster, its title and the publishing
-     app's name over a scrim, and a thin playback-progress line. Sized like a tile in code (the grid's
-     tileWidthPx), so the row reads as part of the same grid. Not @id/card: MainActivity's tile helpers
-     (focusedTilePosition, the glass listener) treat that id as an app tile. -->
+<!-- One preview card of the contextual panel: the program's poster, its title and the publishing
+     app's name over a scrim, and a thin playback-progress line. Not @id/card: MainActivity's tile
+     helpers (focusedTilePosition, the glass listener) treat that id as an app tile. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/content_card"
     android:layout_width="180dp"

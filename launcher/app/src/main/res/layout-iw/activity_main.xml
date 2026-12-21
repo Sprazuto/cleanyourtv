@@ -32,140 +32,399 @@
         android:layout_height="match_parent"
         android:alpha="0" />
 
-    <!-- The glance column (the hero card over the race panel), mirrored: under the clock on the right. -->
+    <!-- Content backdrop, mirrored: the highlighted provider item's landscape art, edge to
+         edge, centre-cropped. Hidden while no content is highlighted so the wallpaper shows. -->
+    <com.gathin.tvhome.BackdropArtView
+        android:id="@+id/backdropA"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <com.gathin.tvhome.BackdropArtView
+        android:id="@+id/backdropB"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <View
+        android:id="@+id/backdropScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/backdrop_scrim"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <!-- The glance hero zone, mirrored: the rotating info hero (kind=hero) and the focused app's
+         contextual panel share one slot; bare typography on the backdrop, aligned right. -->
     <LinearLayout
         android:id="@+id/glanceArea"
-        android:layout_width="wrap_content"
+        android:layout_width="640dp"
         android:layout_height="wrap_content"
         android:layout_gravity="top|right"
-        android:layout_marginEnd="60dp"
-        android:layout_marginTop="158dp"
+        android:layout_marginEnd="44dp"
+        android:layout_marginTop="86dp"
         android:gravity="right"
         android:orientation="vertical"
         android:focusable="false"
         android:importantForAccessibility="no">
 
-        <!-- home_glance kind=hero: the big frosted card, two panes it crossfades between. -->
         <FrameLayout
-            android:id="@+id/glanceHero"
-            android:layout_width="430dp"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/glass_panel"
-            android:visibility="gone">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
 
-            <include
-                android:id="@+id/heroPaneA"
-                layout="@layout/glance_hero_pane" />
-
-            <include
-                android:id="@+id/heroPaneB"
-                layout="@layout/glance_hero_pane" />
-
-            <!-- One dot per hero turn, the one on screen bright. -->
-            <LinearLayout
-                android:id="@+id/heroPager"
-                android:layout_width="wrap_content"
+            <!-- kind=hero: bare rotating panes — no card, no band. Focusable: the remote can
+                 hold it, then Left/Right pages the turns by hand while auto-rotation pauses. -->
+            <FrameLayout
+                android:id="@+id/glanceHero"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="bottom|end"
-                android:layout_marginEnd="24dp"
-                android:layout_marginBottom="14dp"
-                android:orientation="horizontal"
-                android:visibility="gone" />
+                android:focusable="true"
+                android:foreground="@drawable/hero_focus"
+                android:visibility="gone">
+
+                <include
+                    android:id="@+id/heroPaneA"
+                    layout="@layout/glance_hero_pane" />
+
+                <include
+                    android:id="@+id/heroPaneB"
+                    layout="@layout/glance_hero_pane" />
+
+                <View
+                    android:id="@+id/rotBar"
+                    android:layout_width="64dp"
+                    android:layout_height="2dp"
+                    android:layout_gravity="bottom|end"
+                    android:background="@drawable/rotbar"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
+                    android:id="@+id/heroPager"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|end"
+                    android:orientation="horizontal"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <!-- Contextual panel: the focused app's own provider content. It takes the hero's slot only
+                 while the app publishes something; an empty app falls back to the rotating info hero. -->
+            <LinearLayout
+                android:id="@+id/contextPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="right"
+                android:orientation="vertical"
+                android:focusable="false"
+                android:importantForAccessibility="no"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/panelKicker"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#7AFFFFFF"
+                    android:textSize="10sp"
+                    android:fontFamily="@string/font_medium"
+                    android:letterSpacing="0.02" />
+
+                <TextView
+                    android:id="@+id/panelTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="34sp"
+                    android:fontFamily="@string/font_semibold"
+                    android:letterSpacing="-0.01"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/panelMeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp"
+                    android:fontFamily="@string/font_regular" />
+
+                <!-- Preview of the next items in the highlighted app's list, mirrored: at most
+                     two small cards under the title - part of this panel session. -->
+                <LinearLayout
+                    android:id="@+id/panelCards"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="22dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone"
+                    android:clipChildren="false" />
+
+            </LinearLayout>
         </FrameLayout>
 
-    <!-- Race-weekend panel (a theme's race_calendar, see RaceWeekend), mirrored: under the clock on the right. -->
+        <!-- kind=panel / game_day / F1 weekend turns keep rotating under the hero slot, mirrored. -->
+        <LinearLayout
+            android:id="@+id/racePanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="right"
+            android:orientation="vertical"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="right"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/raceKicker"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="12sp"
+                        android:fontFamily="@string/font_medium"
+                        android:letterSpacing="0.22"
+                        android:textAllCaps="true" />
+
+                    <!-- game_day: when the game starts, under its top line; the bar grows to cover both. -->
+                    <TextView
+                        android:id="@+id/raceWhen"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:singleLine="true"
+                        android:textColor="#99FFFFFF"
+                        android:textSize="12sp"
+                        android:fontFamily="@string/font_medium"
+                        android:letterSpacing="0.12"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="3dp"
+                    android:layout_height="13dp"
+                    android:layout_marginStart="10dp"
+                    android:id="@+id/raceBar"
+                    android:background="@drawable/race_bar" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/raceHeadline"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:singleLine="true"
+                android:textColor="#FFFFFFFF"
+                android:textSize="34sp"
+                android:fontFamily="@string/font_light"
+                android:letterSpacing="-0.01"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/raceSessions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:singleLine="true"
+                android:textColor="#99FFFFFF"
+                android:textSize="12sp"
+                android:fontFamily="@string/font_medium"
+                android:letterSpacing="0.12" />
+
+            <!-- game_day: one dot per turn when the panel rotates between games (and the F1 weekend). -->
+            <LinearLayout
+                android:id="@+id/racePager"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Topline, mirrored: one tiny permanent line of information — date, chips, clock — pinned to the
+         top edge on the right, independent of the scrollable rows. -->
     <LinearLayout
-        android:id="@+id/racePanel"
+        android:id="@+id/topline"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="right"
-        android:orientation="vertical"
+        android:layout_gravity="top|right"
+        android:layout_marginEnd="44dp"
+        android:layout_marginTop="20dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
         android:focusable="false"
-        android:importantForAccessibility="no"
-        android:visibility="gone">
+        android:importantForAccessibility="no">
 
         <LinearLayout
+            android:id="@+id/leftBlock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical">
 
+            <!-- date_below_clock reparents the date column under the clock's row, so the row keeps
+                 a vertical parent for that config path. -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="right"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/raceKicker"
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:baselineAligned="true">
+
+                <View
+                    android:id="@+id/clockDivider"
+                    android:layout_width="1dp"
+                    android:layout_height="12dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="#33FFFFFF"
+                    android:visibility="gone" />
+
+                <TextClock
+                    android:id="@+id/ampm"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:singleLine="true"
+                    android:layout_marginEnd="4dp"
+                    android:format12Hour="a"
+                    android:format24Hour=""
                     android:textColor="#B3FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="8sp"
                     android:fontFamily="@string/font_medium"
-                    android:letterSpacing="0.22"
                     android:textAllCaps="true" />
 
-                <!-- game_day: when the game starts, under its top line; the bar grows to cover both. -->
-                <TextView
-                    android:id="@+id/raceWhen"
+                <TextClock
+                    android:id="@+id/clock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:singleLine="true"
-                    android:textColor="#99FFFFFF"
-                    android:textSize="12sp"
+                    android:format12Hour="h:mm"
+                    android:format24Hour="HH:mm"
+                    android:textColor="#F2FFFFFF"
+                    android:textSize="11sp"
                     android:fontFamily="@string/font_medium"
-                    android:letterSpacing="0.12"
-                    android:visibility="gone" />
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
             </LinearLayout>
 
-            <View
-                android:layout_width="3dp"
-                android:layout_height="13dp"
-                android:layout_marginStart="10dp"
-                android:id="@+id/raceBar"
-                android:background="@drawable/race_bar" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/lunarDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#80FFFFFF"
+                    android:textSize="11sp"
+                    android:fontFamily="@string/font_regular"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/shamsiDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="11sp"
+                    android:fontFamily="@string/font_regular"
+                    android:includeFontPadding="false"
+                    android:visibility="gone" />
+
+                <TextClock
+                    android:id="@+id/date"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="@bool/date_single_line"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:format12Hour="@string/date_format_home"
+                    android:format24Hour="@string/date_format_home"
+                    android:textColor="#A6FFFFFF"
+                    android:textSize="11sp"
+                    android:fontFamily="@string/font_regular" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:text="·"
+                    android:textColor="#55FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- home_glance kind=chip: the provider's always-on lines joined into the one line. -->
+            <LinearLayout
+                android:id="@+id/glanceStrip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:focusable="false"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
+            <!-- Shown only when show_stats is on. -->
+            <TextView
+                android:id="@+id/stats"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="#D9FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="@string/font_medium"
+                android:focusable="false"
+                android:visibility="gone" />
+
+            <!-- show_greeting: appended when a theme asks for it. -->
+            <TextView
+                android:id="@+id/greeting"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="#8CFFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="@string/font_regular"
+                android:visibility="gone" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/raceHeadline"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:singleLine="true"
-            android:textColor="#FFFFFFFF"
-            android:textSize="34sp"
-            android:fontFamily="@string/font_light"
-            android:letterSpacing="-0.01"
-            android:includeFontPadding="false" />
-
-        <TextView
-            android:id="@+id/raceSessions"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:singleLine="true"
-            android:textColor="#99FFFFFF"
-            android:textSize="12sp"
-            android:fontFamily="@string/font_medium"
-            android:letterSpacing="0.12" />
-
-        <!-- game_day: one dot per turn when the panel rotates between games (and the F1 weekend). -->
-        <LinearLayout
-            android:id="@+id/racePager"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal"
-            android:visibility="gone" />
-    </LinearLayout>
     </LinearLayout>
 
-    <!-- Cinematic top shelf: darkens the edge behind the shelf and the lower half, so the text and the
-         dock stay readable over the artwork. -->
+
     <View
         android:id="@+id/heroScrim"
         android:layout_width="match_parent"
@@ -226,236 +485,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingStart="56dp"
-        android:paddingEnd="56dp"
-        android:paddingTop="26dp"
+        android:paddingStart="44dp"
+        android:paddingEnd="44dp"
+        android:paddingTop="20dp"
         android:clipChildren="false"
         android:clipToPadding="false">
-
-        <!-- No clipping down to the pills: with advanced effects a focused pill scales up past its row. -->
-        <RelativeLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:clipChildren="false"
-            android:clipToPadding="false">
-
-            <LinearLayout
-                android:id="@+id/leftBlock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_alignParentEnd="true"
-                android:layout_toEndOf="@+id/topButtons"
-                android:layout_marginStart="16dp"
-                android:orientation="horizontal"
-                android:gravity="right|bottom">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom"
-                    android:layout_marginBottom="9dp"
-                    android:orientation="vertical">
-
-                    <!-- Shamsi date ("27 Mehr 1405"), shown when shamsi_date is on. -->
-                    <TextView
-                        android:id="@+id/shamsiDate"
-                        android:gravity="right"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:singleLine="true"
-                        android:ellipsize="end"
-                        android:textColor="#E6FFFFFF"
-                        android:textSize="17sp"
-                        android:fontFamily="@string/font_regular"
-                        android:letterSpacing="0.02"
-                        android:includeFontPadding="false"
-                        android:visibility="gone" />
-
-                    <TextClock
-                        android:id="@+id/date"
-                        android:gravity="right"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:singleLine="true"
-                        android:ellipsize="end"
-                        android:format12Hour="@string/date_format"
-                        android:format24Hour="@string/date_format"
-                        android:textColor="#A6FFFFFF"
-                        android:textSize="14sp"
-                        android:fontFamily="@string/font_regular"
-                        android:letterSpacing="0.14"
-                        android:textAllCaps="true" />
-
-                        <!-- Lunar date ("Lunar 13/9 · Year of the Horse"), shown when lunar_date is on. -->
-                        <TextView
-                            android:id="@+id/lunarDate"
-                            android:gravity="right"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:singleLine="true"
-                            android:ellipsize="end"
-                            android:textColor="#80FFFFFF"
-                            android:textSize="14sp"
-                            android:fontFamily="@string/font_regular"
-                            android:letterSpacing="0.14"
-                            android:textAllCaps="true"
-                            android:visibility="gone" />
-                </LinearLayout>
-
-                <View
-                    android:id="@+id/clockDivider"
-                    android:layout_width="1dp"
-                    android:layout_height="26dp"
-                    android:layout_gravity="bottom"
-                    android:layout_marginStart="16dp"
-                    android:layout_marginEnd="16dp"
-                    android:layout_marginBottom="8dp"
-                    android:background="#33FFFFFF" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-                    <TextView
-                        android:id="@+id/greeting"
-                        android:gravity="center_horizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:autoSizeTextType="uniform"
-                        android:autoSizeMinTextSize="9sp"
-                        android:autoSizeMaxTextSize="12sp"
-                        android:autoSizeStepGranularity="1sp"
-                        android:ellipsize="end"
-                        android:textColor="#8CFFFFFF"
-                        android:textSize="12sp"
-                        android:fontFamily="@string/font_medium"
-                        android:letterSpacing="0"
-                        android:textAllCaps="true" />
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:baselineAligned="true">
-                        <TextClock
-                            android:id="@+id/ampm"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
-                            android:singleLine="true"
-                            android:textDirection="rtl"
-                            android:layout_gravity="bottom"
-                            android:layout_marginBottom="8dp"
-                            android:format12Hour="a"
-                            android:format24Hour=""
-                            android:textColor="#B3FFFFFF"
-                            android:textSize="15sp"
-                            android:fontFamily="@string/font_medium"
-                            android:letterSpacing="0"
-                            android:ellipsize="none"
-                            android:textAllCaps="true" />
-
-                        <TextClock
-                            android:id="@+id/clock"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
-                            android:format12Hour="h:mm"
-                            android:format24Hour="HH:mm"
-                            android:textColor="#FFFFFFFF"
-                            android:textSize="52sp"
-                            android:fontFamily="@string/font_light"
-                            android:letterSpacing="-0.04"
-                            android:fontFeatureSettings="tnum"
-                            android:includeFontPadding="false" />
-                    </LinearLayout>
-
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Shown only when show_stats is on. Outside leftBlock, so the top buttons stay level with the clock
-                 row; gone, it takes no space. -->
-            <TextView
-                android:id="@+id/stats"
-                android:layout_width="wrap_content"
-                android:layout_below="@id/leftBlock"
-                android:layout_alignStart="@id/leftBlock"
-                android:layout_alignEnd="@id/leftBlock"
-                android:gravity="right"
-                android:textDirection="rtl"
-                android:layout_marginEnd="6dp"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textColor="#D9FFFFFF"
-                android:textSize="14sp"
-                android:fontFamily="@string/font_medium"
-                android:letterSpacing="0.04"
-                android:focusable="false"
-                android:visibility="gone" />
-
-            <LinearLayout
-                android:id="@+id/topButtons"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_alignParentStart="true"
-                android:layout_alignBottom="@id/leftBlock"
-                android:layout_marginBottom="6dp"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/btnSettings"
-                    style="@style/TopButton"
-                    android:text="@string/settings"
-                    android:drawableStart="@drawable/ic_settings"
-                    android:nextFocusDown="@+id/grid" />
-
-                <TextView
-                    android:id="@+id/btnLibraryTop"
-                    style="@style/TopButtonIcon"
-                    android:visibility="gone"
-                    android:contentDescription="@string/app_library"
-                    android:drawableStart="@drawable/ic_apps"
-                    android:nextFocusDown="@+id/grid" />
-
-                <TextView
-                    android:id="@+id/btnReorder"
-                    style="@style/TopButtonIcon"
-                    android:contentDescription="@string/reorder"
-                    android:drawableStart="@drawable/ic_swap_vert"
-                    android:nextFocusDown="@+id/grid" />
-
-                <TextView
-                    android:id="@+id/btnVpn"
-                    style="@style/TopButton"
-                    android:visibility="gone"
-                    android:singleLine="true"
-                    android:text="@string/vpn"
-                    android:nextFocusDown="@+id/grid" />
-
-                <TextView
-                    android:id="@+id/btnWifi"
-                    style="@style/TopButton"
-                    android:maxWidth="180dp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:text="@string/wifi"
-                    android:drawableStart="@drawable/ic_wifi"
-                    android:nextFocusDown="@+id/grid" />
-
-                <TextView
-                    android:id="@+id/btnInputs"
-                    style="@style/TopButton"
-                    android:text="@string/inputs"
-                    android:drawableStart="@drawable/ic_input"
-                    android:nextFocusDown="@+id/grid" />
-            </LinearLayout>
-        </RelativeLayout>
 
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells. -->
         <FrameLayout
@@ -470,8 +504,8 @@
                 android:layout_height="match_parent"
                 android:paddingTop="10dp"
                 android:paddingBottom="40dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
                 android:clipToPadding="false"
                 android:clipChildren="false"
                 android:overScrollMode="never"
@@ -480,19 +514,66 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- home_glance kind=chip: small always-on pills, mirrored and pinned under the clock on the right.
-         Drawn over the rows so riding content slides under them. -->
+    <!-- Top actions, mirrored: small round buttons floating over the dashboard's corner on the left,
+         not a header row. Drawn over the rows so riding content slides under them. -->
     <LinearLayout
-        android:id="@+id/glanceStrip"
+        android:id="@+id/topButtons"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|right"
-        android:layout_marginEnd="60dp"
-        android:layout_marginTop="152dp"
-        android:orientation="horizontal"
-        android:focusable="false"
-        android:importantForAccessibility="no"
-        android:visibility="gone" />
+        android:layout_gravity="top|left"
+        android:layout_marginTop="18dp"
+        android:layout_marginStart="44dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnSettings"
+            style="@style/TopButton"
+            android:text="@string/settings"
+            android:drawableStart="@drawable/ic_settings"
+            android:nextFocusDown="@+id/grid" />
+
+        <TextView
+            android:id="@+id/btnLibraryTop"
+            style="@style/TopButtonIcon"
+            android:visibility="gone"
+            android:contentDescription="@string/app_library"
+            android:drawableStart="@drawable/ic_apps"
+            android:nextFocusDown="@+id/grid" />
+
+        <TextView
+            android:id="@+id/btnReorder"
+            style="@style/TopButtonIcon"
+            android:contentDescription="@string/reorder"
+            android:drawableStart="@drawable/ic_swap_vert"
+            android:nextFocusDown="@+id/grid" />
+
+        <TextView
+            android:id="@+id/btnVpn"
+            style="@style/TopButton"
+            android:visibility="gone"
+            android:singleLine="true"
+            android:text="@string/vpn"
+            android:nextFocusDown="@+id/grid" />
+
+        <TextView
+            android:id="@+id/btnWifi"
+            style="@style/TopButton"
+            android:maxWidth="180dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="@string/wifi"
+            android:drawableStart="@drawable/ic_wifi"
+            android:nextFocusDown="@+id/grid" />
+
+        <TextView
+            android:id="@+id/btnInputs"
+            style="@style/TopButton"
+            android:text="@string/inputs"
+            android:drawableStart="@drawable/ic_input"
+            android:nextFocusDown="@+id/grid" />
+    </LinearLayout>
 
     <!-- The single floating glass highlight that springs between tiles. -->
     <com.gathin.tvhome.GlassView

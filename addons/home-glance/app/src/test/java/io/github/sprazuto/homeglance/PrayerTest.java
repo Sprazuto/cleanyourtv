@@ -46,6 +46,19 @@ public class PrayerTest {
         assertEquals(52 * 60_000L, at - now);
     }
 
+    @Test public void justPassedPrayerStaysThroughTheLinger() {
+        Map<String, String> t = Prayer.timings(DAY);
+        // Dzuhur is at 11:52 WIB; at 11:55 it is three minutes in but still inside a 20-min linger.
+        long now = LocalDate.now(WIB).atTime(11, 55).atZone(WIB).toInstant().toEpochMilli();
+        String[] n = Prayer.next(t, null, now, WIB, 20 * 60_000L);
+        assertEquals("Dzuhur", n[0]);
+        assertTrue(Long.parseLong(n[1]) < now);
+        // Once the linger is over the next prayer answers instead.
+        now = LocalDate.now(WIB).atTime(12, 30).atZone(WIB).toInstant().toEpochMilli();
+        n = Prayer.next(t, null, now, WIB, 20 * 60_000L);
+        assertEquals("Ashar", n[0]);
+    }
+
     @Test public void afterIsyaTomorrowSubuhAnswers() {
         Map<String, String> t = Prayer.timings(DAY);
         Map<String, String> tomorrow = new LinkedHashMap<>(t);
@@ -92,11 +105,5 @@ public class PrayerTest {
         tomorrow.put("Fajr", "04:36");
         String line = Prayer.schedule(t, tomorrow, "Subuh");
         assertTrue(line.endsWith("besok 04.36"));
-    }
-
-    @Test public void emojiFollowsThePrayer() {
-        assertEquals("🌅", Prayer.emoji("Subuh"));
-        assertEquals("🌙", Prayer.emoji("Isya"));
-        assertEquals("🕌", Prayer.emoji("other"));
     }
 }

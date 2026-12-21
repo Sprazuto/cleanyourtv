@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft scrim over the full-bleed content backdrop, only where text and the dock need it:
+     darker at the left edge (title/meta) and along the bottom (dock, side cards). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#80000000"
+                android:centerColor="#26000000"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="#8C000000"
+                android:centerColor="#26000000"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+</layer-list>

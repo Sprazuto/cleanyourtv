@@ -2,7 +2,8 @@
 <!-- Permissions, each documented in README.md: SYSTEM_ALERT_WINDOW and FOREGROUND_SERVICE(_SPECIAL_USE)
      are for the "clock over other apps" overlay; RECEIVE_BOOT_COMPLETED restores it after a reboot;
      POST_NOTIFICATIONS lets its small foreground-service notice show on builds that want it granted.
-     Still no INTERNET: nothing leaves the TV. -->
+     INTERNET fetches only the iCal link the owner pastes in; ACCESS_WIFI_STATE reads signal strength
+     (never the network name) for the Wi-Fi status icon. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -13,6 +14,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- Package visibility (Android 11+): the overlay pill reads Home Glance's and Game Day's
+         exported /turns providers for its prayer, weather and event info; without this the
+         resolver cannot see them. -->
+    <queries>
+        <package android:name="io.github.sprazuto.homeglance" />
+        <package android:name="io.github.justinnewman.gameday" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -21,17 +32,13 @@
         android:label="@string/app_name"
         android:supportsRtl="false">
 
-        <!-- Its own tile ("Floating Clock settings"): the overlay switch and a way into the clock. -->
+        <!-- The overlay switch and a way into the clock. Not a launcher entry on its own — one
+             package shows one tile; reached by holding OK or pressing MENU inside the clock. -->
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
             android:label="@string/settings_name"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <!-- The card on cleanyourtv's Home (docs/modules.md) and the main tile: a floating clock
              until Back or any key. The contract wants the card's activity openable as a tile too. -->
@@ -62,6 +69,13 @@
             </intent-filter>
         </service>
 
+        <!-- The reminders list, reached from settings. -->
+        <activity
+            android:name=".RemindersActivity"
+            android:exported="false"
+            android:label="@string/overlay_reminders"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <!-- The "clock over other apps" overlay: a foreground service so the window survives Home presses. -->
         <service
             android:name=".OverlayService"
@@ -72,12 +86,24 @@
                 android:value="A small clock the owner asks to keep on top of other apps, drawn as an overlay window" />
         </service>
 
-        <!-- Brings the overlay back after a reboot when it was left on. -->
+        <!-- Reads the notifications the pill may show. Inert until the owner grants notification
+             access in system settings; the binding is Android's to make and break. -->
+        <service
+            android:name=".NotifyService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Brings the overlay back after a reboot or an update when it was left on. -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

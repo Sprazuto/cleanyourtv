@@ -3,8 +3,8 @@ package io.github.sprazuto.homeglance;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -22,13 +22,13 @@ final class Weather {
 
     static String geocodeUrl(String city) {
         return "https://geocoding-api.open-meteo.com/v1/search?count=1&format=json&name="
-                + URLEncoder.encode(city, StandardCharsets.UTF_8);
+                + enc(city);
     }
 
     static String forecastUrl(double lat, double lon) {
         return String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,weather_code"
+                        + "&current=temperature_2m,weather_code,is_day"
                         + "&daily=temperature_2m_max,temperature_2m_min&forecast_days=3"
                         + "&timezone=auto", lat, lon);
     }
@@ -78,6 +78,16 @@ final class Weather {
         }
     }
 
+    /** True while Open-Meteo says the sun is up; missing flag counts as day. */
+    static boolean day(String json) {
+        try {
+            JSONObject current = new JSONObject(json).optJSONObject("current");
+            return current == null || current.optInt("is_day", 1) == 1;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     /** "Hari ini 24–31° · Besok 23–30° · Rabu 22–29°" — the hero card's three-day line. */
     static String days(String json, ZoneId zone) {
         try {
@@ -89,7 +99,7 @@ final class Weather {
             if (days == null || highs == null || lows == null) return "";
             StringBuilder out = new StringBuilder();
             int count = Math.min(3, Math.min(days.length(), Math.min(highs.length(), lows.length())));
-            LocalDate today = LocalDate.ofInstant(Instant.now(), zone);
+            LocalDate today = Instant.now().atZone(zone).toLocalDate();
             for (int i = 0; i < count; i++) {
                 LocalDate day = LocalDate.parse(days.getString(i));
                 if (out.length() > 0) out.append(" · ");
@@ -105,18 +115,6 @@ final class Weather {
     }
 
     private static final String[] DAY_NAMES = {"Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"};
-
-    /** An emoji for the row's icon, by WMO code. */
-    static String emoji(int code) {
-        if (code == 0 || code == 1) return "☀️";
-        if (code == 2) return "⛅";
-        if (code == 3) return "☁️";
-        if (code == 45 || code == 48) return "🌫️";
-        if (code >= 95) return "⛈️";
-        if (code >= 71 && code <= 77 || code == 85 || code == 86) return "🌨️";
-        if (code >= 51 || code == 80 || code == 81 || code == 82) return "🌧️";
-        return "🌡️";
-    }
 
     /** WMO weather codes, in Indonesian; the handful the API can send. */
     static String describe(int code) {
@@ -150,6 +148,15 @@ final class Weather {
             case 96:
             case 99: return "Badai petir es";
             default: return "Cuaca";
+        }
+    }
+
+    /** Percent-encoding without the API-33 Charset overload; UTF-8 never throws. */
+    private static String enc(String text) {
+        try {
+            return URLEncoder.encode(text, "UTF-8");
+        } catch (UnsupportedEncodingException impossible) {
+            return text;
         }
     }
 }

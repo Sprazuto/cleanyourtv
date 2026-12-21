@@ -66,7 +66,6 @@ import android.view.animation.LayoutAnimationController;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RelativeLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -212,8 +211,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private GameDay gameDay;
     /** home_glance: info rows from the named add-ons, rotating in the same panel (static text allowed). */
     private final List<GameDay> glances = new ArrayList<>();
-    /** continue_watching: the content rows under the dock, or null when the key is off. */
+    /** continue_watching: the provider reads feeding the contextual panel, or null when the key is off. */
     private ContentRows contentRows;
+    /** The "From {app}" panel in the hero slot: the focused tile's own provider content. */
+    private ContextPanel contextPanel;
+    /** True while the panel's real posters cover the hero slot; the info rotation stays out then. */
+    private boolean contextCovering;
     /** READ_TV_LISTINGS was already asked for in this process: the dialog does not repeat until it is. */
     private boolean listingsAsked;
     private static final int REQ_LISTINGS = 91;
@@ -233,11 +236,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean heroFlip;
     /** Which hero turn the front pane shows; -1 while the card is hidden. */
     private int heroIndex = -1;
+    /** The current hero turns, kept so DPAD Left/Right can page them without a provider read. */
+    private java.util.List<GameDay.Turn> heroTurns = java.util.Collections.emptyList();
+    /** The page the remote froze on while the hero holds focus; -1 = auto-rotation picks. */
+    private int heroManual = -1;
+    /** The provider's turn length, remembered so rotation resumes from the held page on blur. */
+    private int heroTurnSeconds;
     /** What the chip strip shows, so a refresh that changes nothing does not rebuild it. */
     private String chipKey = "";
-    /** hero_image URIs already set on each pane's icon, so a reload that matches does not refetch. */
-    private String heroIconTagA = "";
-    private String heroIconTagB = "";
     /** hero_image decodes: off the main thread, one at a time. */
     private final ExecutorService imageIo = Executors.newSingleThreadExecutor();
     /** config.xml show_stats, overridable by a theme. Off: the line is gone and nothing is read. */
@@ -593,7 +599,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         clockRefresh = new ClockRefresh(clockBlock);
         greetingColor = greeting.getCurrentTextColor();
         if (!cfg.showGreeting) greeting.setVisibility(View.GONE);
-        // Keep the other header layouts as designed: their extra lines change the block's centre.
+        // Keep the compact clock block centred only when its extra lines are absent.
         if (!cfg.showGreeting && !cfg.dateBelowClock && !cfg.shamsiDate && !cfg.lunarDate
                 && !cfg.topMenu && !getResources().getBoolean(R.bool.rtl_menu_bar)) {
             centerCompactHeader();
@@ -638,6 +644,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroPaneA = findViewById(R.id.heroPaneA);
         heroPaneB = findViewById(R.id.heroPaneB);
         heroPaneB.setAlpha(0f);
+        // The hero takes the remote: focusing it freezes the page, Left/Right pages the turns
+        // by hand, Down/Up leave for the dock or the top bar, and blur resumes the rotation
+        // from the page it was left on. Hero turns carry no link column, so OK opens nothing.
+        glanceHero.setOnFocusChangeListener((view, focused) -> {
+            if (focused) {
+                if (heroManual < 0 && heroIndex >= 0) heroManual = heroIndex;
+            } else {
+                heroManual = -1;
+                if (heroIndex >= 0 && heroTurnSeconds > 0) {
+                    rotationStart = SystemClock.elapsedRealtime()
+                            - (long) heroIndex * heroTurnSeconds * 1000L;
+                }
+            }
+        });
+        glanceHero.setOnKeyListener((view, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN || heroTurns.isEmpty()) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                int delta = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                int from = heroManual >= 0 ? heroManual : heroIndex;
+                heroManual = Math.floorMod(from + delta, heroTurns.size());
+                showHeroIndex(heroManual, System.currentTimeMillis());
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { focusTile(lastFocused); return true; }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) { firstTopButton().requestFocus(); return true; }
+            return false;
+        });
         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
         for (String pkg : cfg.homeGlance) {
             GameDay glance = GameDay.create(this, pkg, handler, this::updatePanel, true);
@@ -655,10 +688,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (lunar) lunarDate.setVisibility(View.VISIBLE);
         greetingName = cfg.greetingName;
         if (cfg.dateBelowClock) moveDateBelowClock();
-        if (cfg.dateBelowClock && cfg.iconOnlyButtons && !cfg.topMenu
-                && !getResources().getBoolean(R.bool.rtl_menu_bar)) {
-            alignDateBelowIconsWithClock();
-        }
         if (shamsi) {
             shamsiDate.setVisibility(View.VISIBLE);
             TextView date = findViewById(R.id.date);
@@ -746,7 +775,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void onChildViewDetachedFromWindow(@NonNull View v) {
             }
         });
-        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
+        // Band room for the names under the tiles: always_show_names, or the focused-tile name that
+        // can fade in either way (a single row has no tile names at all - its title names the app).
+        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames || !singleRow, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
                 singleRow, cfg.dockBandAll));
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -755,10 +786,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     AnimationUtils.loadAnimation(this, R.anim.tile_enter), 0.06f));
         }
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
-        contentRows = ContentRows.create(this, cfg, handler, this);
-        if (contentRows != null) {
-            contentRows.setAdapter(adapter);
-            adapter.setRowSource(contentRows);
+        contentRows = ContentRows.create(this, cfg, handler);
+        contextPanel = ContextPanel.create(root, this, handler, contentRows,
+                cfg.animations, cfg.reducedMotion);
+        if (contextPanel != null) {
+            final ContextPanel panel = contextPanel;
+            // The panel and the rotating info hero share one slot: real posters cover it, an app with
+            // none hands it back. Re-running the rotation restores (or keeps) whatever should show.
+            panel.setHost(new ContextPanel.Host() {
+                @Override public void onContextContent(boolean covering) {
+                    contextCovering = covering;
+                    updatePanel();
+                    // The strip emptied out while one of its cards held the remote: hand it back to
+                    // the dock so the user is never left with nothing focused.
+                    if (!covering && getWindow().getDecorView().findFocus() == null) {
+                        focusTile(lastFocused);
+                    }
+                }
+
+                /** Left on the first preview card at the list start: the remote goes to the dock. */
+                @Override public void onCardExit() {
+                    focusTile(lastFocused);
+                }
+            });
+            contentRows.setOnRowsChanged(panel::refresh);
         }
         dockApps = cfg.dockApps;
         fillDockLeavesSlots = !cfg.fillDock;
@@ -843,18 +894,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
 
-        // game_day / home_glance: the glance column above the dock rides up with the cards instead of being
-        // covered by them, and fades out by the time it reaches the clock. The chip strip stays pinned; the
-        // grid's own offset is read, so a jump (Home, a restored focus) lands right too.
+        // game_day / home_glance: the glance dashboard above the dock rides up with the cards instead of
+        // being covered by them, and fades out over the first short stretch of scroll. The grid's own
+        // offset is read, so a jump (Home, a restored focus) lands right too.
         if (gameDay != null || !glances.isEmpty()) {
-            View clockBlock = findViewById(R.id.leftBlock);
             grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                     int shift = rv.canScrollVertically(-1) ? rv.computeVerticalScrollOffset() : 0;
                     glanceArea.setTranslationY(-shift);
-                    int room = Math.max(1, glanceArea.getTop() - clockBlock.getBottom());
-                    glanceArea.setAlpha(Math.max(0f, 1f - shift / (float) room));
+                    glanceArea.setAlpha(Math.max(0f, 1f - shift / (float) Math.round(40 * density)));
                 }
             });
         }
@@ -950,13 +999,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             ((TextView) btnSettings).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_settings, 0, 0, 0);
             if (!iconOnlyButtons) makeIconOnly((TextView) btnSettings);
             btnSettings.setOnClickListener(v -> showTopMenu());
-            // The lone gear sits at the header's middle, not on its bottom line like the row of pills.
-            LinearLayout topButtons = findViewById(R.id.topButtons);
-            RelativeLayout.LayoutParams tlp = (RelativeLayout.LayoutParams) topButtons.getLayoutParams();
-            tlp.addRule(RelativeLayout.ALIGN_TOP, R.id.leftBlock);
-            tlp.bottomMargin = 0;
-            topButtons.setLayoutParams(tlp);
-            topButtons.setGravity(Gravity.CENTER_VERTICAL);
         }
         if (iconOnlyButtons) {
             if (cfg.wifiLabelWidth > 0) btnWifi.setMaxWidth(Math.round(cfg.wifiLabelWidth * density));
@@ -1483,6 +1525,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             startPendingSettingsReorder();
             if (libraryFocusPending && appLibrary == null) focusLibrary();
             showCardPrompt();
+            // The posted focusTile from the load can land before the window accepts focus; then
+            // nothing holds the remote, and every key is dead until the focus finder picks
+            // something. Put it on the remembered tile — the first dock app on a cold start.
+            View f = getWindow().getDecorView().findFocus();
+            if (!reordering && appLibrary == null && openPopup == null && f == null) {
+                focusTile(lastFocused);
+            }
         } else {
             cancelHoldOk();   // a dialog or another window took the remote while OK was held
         }
@@ -2007,8 +2056,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             springX.animateToFinalPosition(x - glassScrollShiftX);
             springY.animateToFinalPosition(y - glassScrollShift);
         }
-        // The grid item this card belongs to: a tile's item view directly, a row's item view for a
-        // continue_watching card, which lives one RecyclerView deeper inside it.
+        // The grid item this card belongs to: a tile's item view directly. A preview card in the
+        // contextual panel is not in the grid at all; the climb then ends at the decor view.
         View item = card;
         while (item.getParent() != grid && item.getParent() instanceof View) item = (View) item.getParent();
         if (dockRow && (singleRow || position < COLUMNS)) {
@@ -2031,6 +2080,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Scroll just enough so the whole glass (not only the tile) is visible.
             revealRect.set(0, -(int) pad * 2, item.getWidth(), item.getHeight() + (int) pad);
             grid.requestChildRectangleOnScreen(item, revealRect, reducedMotion);
+        }
+        // The contextual strip follows the focused app - debounced inside, and held still while a tile
+        // is being moved in reorder mode.
+        if (contextPanel != null && !reordering) {
+            contextPanel.focus(adapter.packageAt(position), adapter.labelAt(position));
         }
     }
 
@@ -2128,7 +2182,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** The shelf's text for this dock app: its name and, on the cinematic shelf, "Last opened" and the dots. */
     private void fillHero(int position, String label) {
-        heroName.setText(label);
+        heroName.setText(Emoji.strip(label));
         if (!cinematic) return;
         updateHeroMeta(position);
         updateHeroDots(position);
@@ -2616,34 +2670,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 focusLibrary();
                 return true;
             }
-            // Tile-column math runs on the items index: the row block shifts adapter positions below it.
-            int tilePos = position - (position >= adapter.firstTileBelowRows() ? adapter.rowCount() : 0);
             // In the dock, the last app is the row's end: the empty slots after it take no focus.
-            int rowCount = tilePos < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
-            return GridNavigation.atHorizontalEdge(tilePos, rowCount, COLUMNS,
+            int rowCount = position < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
+            return GridNavigation.atHorizontalEdge(position, rowCount, COLUMNS,
                     rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < adapter.rowBase()) return false;   // dock row: let focus move to the top bar
-            // The row block spans one adapter position per grid row: the tile just below it has the
-            // last row above it, everything lower has the tile COLUMNS back.
-            if (position < adapter.firstTileBelowRows() + COLUMNS && adapter.rowCount() > 0) {
-                focusContentRow(adapter.firstTileBelowRows() - 1, position - adapter.firstTileBelowRows());
-                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
-                return true;
-            }
+            if (position < adapter.dockEnd()) return false;   // dock row: let focus move to the top bar
             target = position - COLUMNS;
         } else {
             // The last tile row has nothing under it: stay (or drop into the App library row).
-            int lastRowStart = adapter.firstTileBelowRows() + ((count - 1) / COLUMNS) * COLUMNS;
+            int lastRowStart = adapter.dockEnd() + ((count - 1) / COLUMNS) * COLUMNS;
             if (position >= lastRowStart) {
                 if (adapter.isLibraryAt(adapter.getItemCount() - 1)) focusLibrary();
-                return true;
-            }
-            // From the dock, Down lands on the first content row when there is one.
-            if (position < adapter.rowBase() && adapter.rowCount() > 0) {
-                focusContentRow(adapter.rowBase(), position);
-                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
                 return true;
             }
             target = position + COLUMNS;
@@ -2706,30 +2745,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             lp.bottomMargin = 0;
             column.setLayoutParams(lp);
         }
-        LinearLayout buttons = findViewById(R.id.topButtons);
-        RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) buttons.getLayoutParams();
-        lp.addRule(RelativeLayout.ALIGN_TOP, R.id.leftBlock);
-        lp.bottomMargin = 0;
-        buttons.setLayoutParams(lp);
-        buttons.setGravity(Gravity.CENTER_VERTICAL);
-    }
-
-    /** With the date below, keep the icons beside the clock rather than beside the last date line. */
-    private void alignDateBelowIconsWithClock() {
-        View clock = findViewById(R.id.clock);
-        View clockRow = (View) clock.getParent();
-        LinearLayout buttons = findViewById(R.id.topButtons);
-        RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) buttons.getLayoutParams();
-        lp.addRule(RelativeLayout.ALIGN_TOP, R.id.leftBlock);
-        lp.removeRule(RelativeLayout.ALIGN_BOTTOM);
-        lp.topMargin = 0;
-        lp.bottomMargin = 0;
-        buttons.setLayoutParams(lp);
-        // Either side can be laid out first; update after both without requesting another layout mid-pass.
-        Runnable align = () -> buttons.setTranslationY(clockRow.getTop() + clock.getTop()
-                + (clock.getHeight() - buttons.getHeight()) / 2f);
-        clockRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> align.run());
-        buttons.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> align.run());
     }
 
     /** The first top-bar button after Inputs that is shown, in bar order (top_bar_apps, the network pill, ...); Settings is always there. */
@@ -2856,10 +2871,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return;
         }
         final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.lastTilePosition())));
-        if (adapter.isRowAt(pos)) {
-            focusContentRow(pos, 0);
-            return;
-        }
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
         if (vh != null) {
             View card = vh.itemView.findViewById(R.id.card);
@@ -2893,10 +2904,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         grid.smoothScrollToPosition(pos);
     }
 
-    // ---- content rows (continue_watching) ---------------------------------------------------------
+    // ---- provider content (continue_watching) -----------------------------------------------------
 
     /**
-     * READ_TV_LISTINGS, asked once per process while the key is on. Without the grant the rows stay
+     * READ_TV_LISTINGS, asked once per process while the key is on. Without the grant the panel stays
      * empty; on the owner's TV build-and-install's adb grants it instead of this dialog.
      */
     private void askListingsPermission() {
@@ -2911,72 +2922,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                                            @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_LISTINGS && contentRows != null) contentRows.read();
-    }
-
-    /** A content card took focus: the same glass fit as a tile, and focus remembers the row. */
-    @Override
-    public void onContentCardFocused(int rowPosition, View card) {
-        onTileFocused(rowPosition, card);
-    }
-
-    /**
-     * Up/Down on a content card: between rows, or out to the dock and the tile grid. Left/Right and
-     * the row's own ends are the card adapter's (ContentRows); focus does not wrap out of a row.
-     */
-    @Override
-    public boolean onContentCardKey(int rowPosition, int cardIndex, int keyCode) {
-        int base = adapter.rowBase();
-        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (rowPosition > base) {
-                focusContentRow(rowPosition - 1, cardIndex);
-            } else {
-                // The top row sits under the dock: up returns to a dock slot by the card's column.
-                focusTile(adapter.focusablePosition(Math.min(cardIndex, adapter.dockSlots() - 1)));
-            }
-            grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
-            return true;
-        }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (rowPosition + 1 < base + adapter.rowCount()) {
-                focusContentRow(rowPosition + 1, cardIndex);
-            } else {
-                int column = Math.min(cardIndex, COLUMNS - 1);
-                int last = adapter.lastTilePosition();
-                if (last >= adapter.firstTileBelowRows()) {
-                    focusTile(Math.min(adapter.firstTileBelowRows() + column, last));
-                }
-            }
-            grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Focus the card `cardIndex` of the row item at `rowPos`, scrolling it on screen first when needed:
-     * the same scroll-then-focus dance as focusTile, one RecyclerView deeper.
-     */
-    private void focusContentRow(final int rowPos, final int cardIndex) {
-        if (contentRows == null) return;
-        cancelPendingFocusScroll();
-        RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(rowPos);
-        if (vh != null) {
-            contentRows.focusCard(vh, cardIndex);
-            return;
-        }
-        pendingFocusScroll = new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
-                if (newState != RecyclerView.SCROLL_STATE_IDLE) return;
-                rv.removeOnScrollListener(this);
-                if (pendingFocusScroll != this) return;
-                pendingFocusScroll = null;
-                RecyclerView.ViewHolder h = rv.findViewHolderForAdapterPosition(rowPos);
-                if (h != null && contentRows != null) contentRows.focusCard(h, cardIndex);
-            }
-        };
-        grid.addOnScrollListener(pendingFocusScroll);
-        grid.smoothScrollToPosition(rowPos);
     }
 
     // ---- top bar ---------------------------------------------------------------------------------
@@ -3124,9 +3069,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updateChips(chips, now);
         updateHero(heroes, now, seconds);
         long since = SystemClock.elapsedRealtime() - rotationStart;
-        if (turns.isEmpty()) {
+        if (turns.isEmpty() || contextCovering) {
             racePanel.setVisibility(View.GONE);
-            if (heroes.size() > 1 && !stopped) {
+            if (turns.size() + heroes.size() > 1 && !stopped) {
                 handler.postDelayed(turnTick, GameDay.delayToNextTurn(since, seconds));
             }
             return;
@@ -3142,12 +3087,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             GradientDrawable bar = new GradientDrawable();
             bar.setCornerRadius(1.5f * density);
-            bar.setColor(t.colour);
+            bar.setColor(0x40FFFFFF);
             raceBar.setBackground(bar);
-            raceKicker.setText(t.topLine);
+            raceKicker.setText(Emoji.strip(t.topLine));
             if (t.timeless) {
                 // home_glance: the provider's text as it stands (weather, a headline), no countdown or date.
-                raceHeadline.setText(t.word);
+                raceHeadline.setText(Emoji.strip(t.word));
                 raceWhen.setVisibility(View.GONE);
             } else {
                 if (GameDay.live(t, now)) {
@@ -3156,7 +3101,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     raceHeadline.setText(live);
                 } else {
                     String in = RaceWeekend.countdown(getResources(), GameDay.until(t, now));
-                    raceHeadline.setText(t.word.isEmpty() ? in : getString(R.string.race_next, t.word, in));
+                    raceHeadline.setText(t.word.isEmpty() ? in
+                            : getString(R.string.race_next, Emoji.strip(t.word), in));
                 }
                 // The day and time the game starts, under its top line, with the bar beside both.
                 raceWhen.setText(GameDay.when(t.startMs, getString(R.string.date_format),
@@ -3182,7 +3128,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             texts.add(text);
             key.append(t.colour).append('|').append(t.heroImage).append('|').append(text).append('\n');
         }
-        setTopMargin(glanceArea, chips.isEmpty() ? 158 : 198);
         if (chips.isEmpty()) {
             chipKey = "";
             glanceStrip.removeAllViews();
@@ -3195,6 +3140,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glanceStrip.removeAllViews();
         for (int i = 0; i < chips.size(); i++) {
             View chip = chipView(chips.get(i), texts.get(i));
+            // The topline runs the chips sideways: each takes what its line needs.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(Math.round(10 * density));
@@ -3202,19 +3148,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
-    /** Moves the hero/panel column down when chips are showing, and back when they are not. */
-    private void setTopMargin(View v, int topDp) {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-        int top = Math.round(topDp * density);
-        if (lp.topMargin != top) {
-            lp.topMargin = top;
-            v.setLayoutParams(lp);
-        }
-    }
-
     /** One chip's line: the provider's text as it stands, or the countdown a timed row counts. */
     private String chipText(GameDay.Turn t, long now) {
-        String word = t.word.isEmpty() ? t.topLine : t.word;
+        String word = Emoji.strip(t.word.isEmpty() ? t.topLine : t.word);
         if (t.timeless || GameDay.live(t, now)) return word;
         String in = RaceWeekend.countdown(getResources(), GameDay.until(t, now));
         return word.isEmpty() ? in : getString(R.string.race_next, word, in);
@@ -3224,37 +3160,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setPadding(Math.round(14 * density), Math.round(7 * density),
-                Math.round(16 * density), Math.round(7 * density));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(28 * density);
-        pill.setColor(0xB31D1F26);
-        pill.setStroke(Math.max(1, Math.round(density)), 0x42FFFFFF);
-        chip.setBackground(pill);
-        if (!t.heroImage.isEmpty()) {
-            ImageView icon = new ImageView(this);
-            int size = Math.round(17 * density);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-            lp.setMarginEnd(Math.round(8 * density));
-            chip.addView(icon, lp);
-            loadIcon(icon, t.heroImage);
-        } else {
-            View dot = new View(this);
-            GradientDrawable oval = new GradientDrawable();
-            oval.setShape(GradientDrawable.OVAL);
-            oval.setColor(t.colour);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    Math.round(8 * density), Math.round(8 * density));
-            lp.setMarginEnd(Math.round(9 * density));
-            chip.addView(dot, lp);
-        }
+        // The topline's chip: a quiet dot beside its line — no box, no provider colour.
+        View dot = new View(this);
+        GradientDrawable oval = new GradientDrawable();
+        oval.setShape(GradientDrawable.OVAL);
+        oval.setColor(0x66FFFFFF);
+        int size = Math.round(6 * density);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(size, size);
+        dotLp.setMarginEnd(Math.round(5 * density));
+        chip.addView(dot, dotLp);
         TextView label = new TextView(this);
         label.setText(text);
         label.setSingleLine(true);
-        label.setTextColor(0xF2FFFFFF);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setTextColor(0xD9FFFFFF);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         label.setTypeface(UiFont.get(this, R.string.font_medium));
-        chip.addView(label);
+        chip.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return chip;
     }
 
@@ -3262,34 +3185,49 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void updateHero(List<GameDay.Turn> heroes, long now, int seconds) {
         if (heroes.isEmpty()) {
             heroIndex = -1;
+            heroManual = -1;
+            heroTurns = java.util.Collections.emptyList();
             heroPager.setVisibility(View.GONE);
             glanceHero.setVisibility(View.GONE);
             return;
         }
+        heroTurns = heroes;
+        heroTurnSeconds = seconds;
         long since = SystemClock.elapsedRealtime() - rotationStart;
-        int on = GameDay.current(heroes.size(), since, seconds);
-        GameDay.Turn t = heroes.get(on);
-        glanceHero.setVisibility(View.VISIBLE);
+        // While the remote holds the hero the frozen page wins; otherwise time picks the turn.
+        int on = heroManual >= 0
+                ? Math.floorMod(heroManual, heroes.size())
+                : GameDay.current(heroes.size(), since, seconds);
+        // The contextual panel owns the slot while its posters are up; keep rendering the panes so
+        // the crossfade state is right when the slot comes back.
+        glanceHero.setVisibility(contextCovering ? View.GONE : View.VISIBLE);
         if (on != heroIndex) {
-            // A new turn: fill the back pane and crossfade it in (an instant swap under reduced_motion).
-            View back = heroFlip ? heroPaneA : heroPaneB;
-            renderHeroPane(back, t, now);
-            if (heroIndex < 0 || reducedMotion || !animations) {
-                back.setAlpha(1f);
-                (heroFlip ? heroPaneB : heroPaneA).setAlpha(0f);
-                heroFlip = !heroFlip;
-            } else {
-                View front = heroFlip ? heroPaneB : heroPaneA;
-                back.animate().alpha(1f).setDuration(320).start();
-                front.animate().alpha(0f).setDuration(320).start();
-                heroFlip = !heroFlip;
-            }
-            heroIndex = on;
+            showHeroIndex(on, now);
         } else {
             // Same turn, fresher text (a countdown ticking, a re-fetched headline): no crossfade.
-            renderHeroPane(heroFlip ? heroPaneB : heroPaneA, t, now);
+            renderHeroPane(heroFlip ? heroPaneB : heroPaneA, heroes.get(on), now);
         }
         showHeroPager(heroes.size(), on);
+    }
+
+    /**
+     * Crossfade the panes to hero turn `on` (an instant swap under reduced_motion), then update the
+     * page state. Shared by the auto-rotation and the remote's manual Left/Right paging.
+     */
+    private void showHeroIndex(int on, long now) {
+        GameDay.Turn t = heroTurns.get(Math.floorMod(on, heroTurns.size()));
+        View back = heroFlip ? heroPaneA : heroPaneB;
+        renderHeroPane(back, t, now);
+        if (heroIndex < 0 || reducedMotion || !animations) {
+            back.setAlpha(1f);
+            (heroFlip ? heroPaneB : heroPaneA).setAlpha(0f);
+        } else {
+            View front = heroFlip ? heroPaneB : heroPaneA;
+            back.animate().alpha(1f).setDuration(320).start();
+            front.animate().alpha(0f).setDuration(320).start();
+        }
+        heroFlip = !heroFlip;
+        heroIndex = Math.floorMod(on, heroTurns.size());
     }
 
     private void renderHeroPane(View pane, GameDay.Turn t, long now) {
@@ -3297,10 +3235,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         TextView title = pane.findViewById(R.id.heroTitle);
         TextView body = pane.findViewById(R.id.heroBody);
         ImageView icon = pane.findViewById(R.id.heroIcon);
-        kicker.setText(t.topLine);
-        kicker.setTextColor(0xB3FFFFFF | (t.colour & 0xFFFFFF));
-        kicker.setVisibility(t.topLine.isEmpty() ? View.GONE : View.VISIBLE);
-        String head = !t.heroTitle.isEmpty() ? t.heroTitle : t.word;
+        String top = Emoji.strip(t.topLine);
+        kicker.setText(top);
+        kicker.setTextColor(0xB3FFFFFF);
+        kicker.setVisibility(top.isEmpty() ? View.GONE : View.VISIBLE);
+        String head = Emoji.strip(!t.heroTitle.isEmpty() ? t.heroTitle : t.word);
         if (head.isEmpty() && !t.timeless) {
             head = GameDay.live(t, now) ? getString(R.string.game_live)
                     : RaceWeekend.countdown(getResources(), GameDay.until(t, now));
@@ -3309,7 +3248,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (t.heroBody.isEmpty()) {
             body.setVisibility(View.GONE);
         } else {
-            body.setText(t.heroBody);
+            body.setText(Emoji.strip(t.heroBody));
             body.setVisibility(View.VISIBLE);
         }
         if (t.heroImage.isEmpty()) {
@@ -3323,8 +3262,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** One dot per hero turn, the one on screen bright; none for a single turn. */
     private void showHeroPager(int count, int on) {
+        View rotBar = findViewById(R.id.rotBar);
         if (count < 2) {
             heroPager.setVisibility(View.GONE);
+            rotBar.setVisibility(View.GONE);
             return;
         }
         if (heroPager.getChildCount() != count) {
@@ -3343,6 +3284,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         for (int k = 0; k < count; k++) heroPager.getChildAt(k).setAlpha(k == on ? 0.9f : 0.3f);
         heroPager.setVisibility(View.VISIBLE);
+        rotBar.setVisibility(View.VISIBLE);
     }
 
     /** A hero_image or chip icon: a small bitmap the provider serves over its own content URI. */
@@ -3441,7 +3383,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             RaceWeekend.Session session = race.sessions.get(i);
             if (i > 0) row.append("     ");
             int start = row.length();
-            row.append(session.shortName(getResources())).append("  ").append(when.format(session.start).toUpperCase(Locale.getDefault()));
+            row.append(Emoji.strip(session.shortName(getResources()))).append("  ").append(when.format(session.start).toUpperCase(Locale.getDefault()));
             int color;
             switch (s.statuses.get(i)) {
                 case DONE: color = 0x47FFFFFF; break;
@@ -3599,10 +3541,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         pill.setContentDescription(pill.getText());
         pill.setText(null);
         pill.setMaxWidth(Integer.MAX_VALUE);
-        int pad = Math.round(10 * density);
+        int pad = Math.round(7 * density);
         pill.setPaddingRelative(pad, 0, pad, 0);
         pill.setCompoundDrawablePadding(0);
-        pill.getLayoutParams().width = Math.round(42 * density);
+        pill.getLayoutParams().width = Math.round(36 * density);
     }
 
     // ---- festive skin ------------------------------------------------------------------------------

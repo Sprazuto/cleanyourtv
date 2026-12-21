@@ -16,6 +16,25 @@ and a large **hero card** rotates beside them:
 - **Headlines** — one hero per feed with its top two stories: Antara News, CNN Indonesia and The Verge by
   default, refreshed at most every 30 minutes.
 
+Five more sources are fetched only after their own switch in settings — **all off by default**:
+
+- **BMKG weather warnings** — the official severe-weather nowcast RSS
+  (`bmkg.go.id/alerts/nowcast/id/rss.xml`, open data, no key), every 15 minutes. Alerts name the
+  districts they cover in the item description itself, so one fetch is enough; the **warning area**
+  row narrows them to a province or district word (empty falls back to the city). A warning keeps
+  its row for at most 6 hours and always carries its "BMKG · N mnt ago" issue age.
+- **BMKG earthquakes** — `data.bmkg.go.id` `gempaterkini.json` (open data), every 5 minutes. Only
+  quakes at or above the **magnitude floor** (M5.0 default, cycles 4.0–6.0) whose region text matches
+  the optional **quake area** (empty = all of Indonesia) qualify; a fresh quake keeps its row for
+  an hour — the app never claims "felt" or "local" without data.
+- **Air quality** — Open-Meteo's free air-quality API (CAMS): the current **US AQI** with its EPA
+  band label (Baik, Sedang, Sensitif, Tidak sehat, …), hourly.
+- **Rain forecast** — the same Open-Meteo forecast's `precipitation_probability`: the first hour
+  within 12 whose chance reaches 40%. A probability, never a promise — the percent stays on the chip.
+- **Exchange rate** — [frankfurter.dev](https://frankfurter.dev) (free, keyless, ECB reference
+  rates, once a weekday). The pair cycles USDIDR, EURIDR, SGDIDR, JPYIDR, AUDIDR, GBPIDR; the chip
+  always shows the rate's own publication date.
+
 Chips stay pinned; heroes crossfade every `turn_seconds`. The prayer chip still counts down and drops once
 its time passes.
 
@@ -36,7 +55,9 @@ Opening the app shows a live preview of the rows and lets you:
 
 - change the **city and country** (Bandung, Indonesia by default) — used for the geocoding lookup and the
   prayer-times API;
-- switch each source (weather, prayer times, headlines) on or off;
+- switch each source (weather, prayer times, headlines, warnings, quakes, air, rain, FX) on or off —
+  a source that is off is never fetched and serves no rows;
+- set the warning and quake **areas**, the quake **magnitude floor**, and the **FX pair**;
 - fetch everything now.
 
 ## How the fetching works

@@ -172,6 +172,18 @@ final class FloatingClockView extends View {
                     (float) Math.cos(arg) * 10.5f, a);
         }
 
+        // A brief hint in the first seconds, so the settings shortcut is discoverable, then it fades out.
+        if (t < 8f) {
+            int a = Math.round(150f * Math.min(1f, Math.max(0f, (8f - t) / 2f)));
+            if (a > 0) {
+                paint.setTextSize(sz * 0.18f);
+                paint.setAlpha(a);
+                c.drawText(getContext().getString(R.string.clock_hint),
+                        getWidth() * 0.5f, getHeight() * 0.88f, paint);
+                paint.setTextSize(sz);
+            }
+        }
+
         if (running) postInvalidateOnAnimation();
     }
 

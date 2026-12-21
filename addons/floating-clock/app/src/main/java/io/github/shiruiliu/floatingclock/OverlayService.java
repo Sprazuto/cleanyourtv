@@ -45,6 +45,15 @@ public class OverlayService extends Service {
         }
     };
 
+    /** The glance provider calls notifyChange when its rows refresh; the pill re-reads then. */
+    private final android.database.ContentObserver glance = new android.database.ContentObserver(
+            new android.os.Handler(android.os.Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            if (clock != null) clock.refreshInfo();
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -54,6 +63,20 @@ public class OverlayService extends Service {
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screen, filter);
+        try {
+            getContentResolver().registerContentObserver(
+                    android.net.Uri.parse("content://io.github.sprazuto.homeglance.turns/turns"),
+                    true, glance);
+        } catch (RuntimeException providerGone) {
+            // home-glance is not installed: the pill just stays a clock.
+        }
+        try {
+            getContentResolver().registerContentObserver(
+                    android.net.Uri.parse("content://io.github.justinnewman.gameday.games/turns"),
+                    true, glance);
+        } catch (RuntimeException providerGone) {
+            // game-day is not installed
+        }
     }
 
     @Override
@@ -135,6 +158,7 @@ public class OverlayService extends Service {
         }
         try {
             unregisterReceiver(screen);
+            getContentResolver().unregisterContentObserver(glance);
         } catch (RuntimeException neverRegistered) {
             // receiver already gone
         }

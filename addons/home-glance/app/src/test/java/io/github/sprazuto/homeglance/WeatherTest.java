@@ -39,7 +39,7 @@ public class WeatherTest {
         assertTrue(Weather.geocodeUrl("Kota Bandung").contains("Kota%20Bandung")
                 || Weather.geocodeUrl("Kota Bandung").contains("Kota+Bandung"));
         assertEquals("https://api.open-meteo.com/v1/forecast?latitude=-6.9039&longitude=107.6086"
-                + "&current=temperature_2m,weather_code"
+                + "&current=temperature_2m,weather_code,is_day"
                 + "&daily=temperature_2m_max,temperature_2m_min&forecast_days=3"
                 + "&timezone=auto",
                 Weather.forecastUrl(-6.90389, 107.60861));
@@ -75,13 +75,6 @@ public class WeatherTest {
     @Test public void daysSurviveBadAnswers() {
         assertEquals("", Weather.days("{}", java.time.ZoneId.of("Asia/Jakarta")));
         assertEquals("", Weather.days("not json", java.time.ZoneId.of("Asia/Jakarta")));
-    }
-
-    @Test public void emojiFollowsTheCode() {
-        assertEquals("☀️", Weather.emoji(0));
-        assertEquals("🌧️", Weather.emoji(61));
-        assertEquals("⛈️", Weather.emoji(95));
-        assertEquals("🌡️", Weather.emoji(-1));
     }
 
     @Test public void wmoCodesHaveIndonesianWords() {

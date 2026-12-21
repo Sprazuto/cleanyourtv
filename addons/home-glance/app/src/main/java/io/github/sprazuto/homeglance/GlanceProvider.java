@@ -18,7 +18,7 @@ public final class GlanceProvider extends ContentProvider {
     static final String AUTHORITY = "io.github.sprazuto.homeglance.turns";
     static final Uri TURNS = Uri.parse("content://" + AUTHORITY + "/turns");
     static final String[] COLUMNS = {"top_line", "word", "start_ms", "end_ms", "colour", "calendar",
-            "turn_seconds", "kind", "hero_title", "hero_body", "hero_image"};
+            "turn_seconds", "kind", "hero_title", "hero_body", "hero_image", "icon"};
 
     static void changed(Context ctx) {
         ctx.getContentResolver().notifyChange(TURNS, null);
@@ -43,7 +43,7 @@ public final class GlanceProvider extends ContentProvider {
         String caller = getCallingPackage();
         for (Repository.Turn t : repo.turns(now)) {
             c.addRow(new Object[] {t.topLine, t.word, t.startMs, t.endMs, t.colour, t.source, seconds,
-                    t.kind, t.heroTitle, t.heroBody, t.heroImage});
+                    t.kind, t.heroTitle, t.heroBody, t.heroImage, t.icon});
             if (caller != null && !t.heroImage.isEmpty()) {
                 ctx.grantUriPermission(caller, Uri.parse(t.heroImage),
                         android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);

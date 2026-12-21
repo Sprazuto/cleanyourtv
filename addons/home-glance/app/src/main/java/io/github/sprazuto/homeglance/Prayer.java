@@ -2,8 +2,8 @@ package io.github.sprazuto.homeglance;
 
 import org.json.JSONObject;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -35,8 +35,8 @@ final class Prayer {
 
     static String timingsUrl(String city, String country, LocalDate day) {
         return "https://api.aladhan.com/v1/timingsByCity/" + day.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))
-                + "?city=" + URLEncoder.encode(city, StandardCharsets.UTF_8)
-                + "&country=" + URLEncoder.encode(country, StandardCharsets.UTF_8)
+                + "?city=" + enc(city)
+                + "&country=" + enc(country)
                 + "&method=20";
     }
 
@@ -62,13 +62,23 @@ final class Prayer {
      * come first; once they have all passed, tomorrow's Subuh answers.
      */
     static String[] next(Map<String, String> today, Map<String, String> tomorrow, long nowMs, ZoneId zone) {
-        LocalDate todayDate = LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zone);
-        String[] hit = nextOn(today, todayDate, nowMs, zone);
-        if (hit != null) return hit;
-        return nextOn(tomorrow, todayDate.plusDays(1), nowMs, zone);
+        return next(today, tomorrow, nowMs, zone, 0);
     }
 
-    private static String[] nextOn(Map<String, String> timings, LocalDate day, long nowMs, ZoneId zone) {
+    /**
+     * Same, but a prayer stays the answer for {@code lingerMs} past its start so the azan window
+     * is still the current prayer, not the next one.
+     */
+    static String[] next(Map<String, String> today, Map<String, String> tomorrow, long nowMs,
+            ZoneId zone, long lingerMs) {
+        LocalDate todayDate = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate();
+        String[] hit = nextOn(today, todayDate, nowMs, zone, lingerMs);
+        if (hit != null) return hit;
+        return nextOn(tomorrow, todayDate.plusDays(1), nowMs, zone, lingerMs);
+    }
+
+    private static String[] nextOn(Map<String, String> timings, LocalDate day, long nowMs, ZoneId zone,
+            long lingerMs) {
         if (timings == null) return null;
         Iterator<Map.Entry<String, String>> it = timings.entrySet().iterator();
         while (it.hasNext()) {
@@ -80,7 +90,7 @@ final class Prayer {
                 continue;
             }
             long ms = LocalDateTime.of(day, time).atZone(zone).toInstant().toEpochMilli();
-            if (ms > nowMs) return new String[] {NAMES.get(e.getKey()), String.valueOf(ms)};
+            if (ms + lingerMs > nowMs) return new String[] {NAMES.get(e.getKey()), String.valueOf(ms)};
         }
         return null;
     }
@@ -128,15 +138,12 @@ final class Prayer {
         return hhmm.replace(':', '.');
     }
 
-    /** An emoji for the row's icon, by prayer name. */
-    static String emoji(String name) {
-        switch (name) {
-            case "Subuh": return "🌅";
-            case "Dzuhur": return "☀️";
-            case "Ashar": return "🌤️";
-            case "Maghrib": return "🌇";
-            case "Isya": return "🌙";
-            default: return "🕌";
+    /** Percent-encoding without the API-33 Charset overload; UTF-8 never throws. */
+    private static String enc(String text) {
+        try {
+            return URLEncoder.encode(text, "UTF-8");
+        } catch (UnsupportedEncodingException impossible) {
+            return text;
         }
     }
 }

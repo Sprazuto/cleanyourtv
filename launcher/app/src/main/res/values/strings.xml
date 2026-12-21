@@ -25,6 +25,10 @@
     <string name="cant_open">Can\'t open %1$s</string>
     <!-- continue_watching: the header of the Watch Next row under the dock. -->
     <string name="continue_watching">Continue watching</string>
+    <!-- The contextual strip under the hero card: what the focused tile\'s app publishes. -->
+    <string name="context_panel_from">From %1$s</string>
+    <!-- The strip\'s honest fallback when the focused app publishes nothing to the provider. -->
+    <string name="context_panel_empty">%1$s hasn\'t published anything for Home</string>
     <string name="date_format">EEEE  d MMMM</string>
     <!-- Date next to the clock on Home; a locale can split it over two lines with \n. -->
     <string name="date_format_home" translatable="false">@string/date_format</string>

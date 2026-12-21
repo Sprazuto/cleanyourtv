@@ -77,6 +77,82 @@ public class SettingsActivity extends Activity {
                 v -> change(Prefs.KEY_SIZE, Prefs.TEXT_SP.length, rowOf(v)));
         addRow(getString(R.string.overlay_opacity), Prefs.opacityPct(Prefs.opacityIndex(this)) + "%",
                 v -> change(Prefs.KEY_OPACITY, Prefs.OPACITY.length, rowOf(v)));
+        addRow(getString(R.string.overlay_info),
+                getString(Prefs.info(this) ? R.string.on : R.string.off), v -> {
+                    Prefs.setInfo(this, !Prefs.info(this));
+                    OverlayService.apply(this);
+                    rebuild(rowOf(v));
+                });
+        if (Prefs.info(this)) {
+            addRow(getString(R.string.overlay_info_items),
+                    Prefs.infoItemsName(Prefs.infoItems(this)),
+                    v -> change(Prefs.KEY_INFO_ITEMS, 3, rowOf(v)));
+            addRow(getString(R.string.overlay_info_style),
+                    Prefs.infoStyleName(Prefs.infoStyle(this)),
+                    v -> change(Prefs.KEY_INFO_STYLE, 3, rowOf(v)));
+            addToggle(R.string.overlay_notify, () -> Prefs.infoNotify(this),
+                    on -> Prefs.setInfoNotify(this, on));
+            if (Prefs.infoNotify(this) && !NotifyService.enabled(this)) {
+                addRow(getString(R.string.overlay_notify_access),
+                        getString(R.string.overlay_notify_access_hint), v -> startActivity(
+                                new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+            }
+            addToggle(R.string.overlay_calendar, () -> Prefs.infoCalendar(this),
+                    on -> Prefs.setInfoCalendar(this, on));
+            if (Prefs.infoCalendar(this)) {
+                addRow(getString(R.string.overlay_calendar_link),
+                        IcsFeed.mask(Prefs.icsUrl(this)), v -> askLink(rowOf(v)));
+            }
+            addToggle(R.string.overlay_wifi, () -> Prefs.infoWifi(this),
+                    on -> Prefs.setInfoWifi(this, on));
+            addToggle(R.string.overlay_storage, () -> Prefs.infoStorage(this),
+                    on -> Prefs.setInfoStorage(this, on));
+            int reminders = Reminders.parse(Prefs.reminders(this)).size();
+            addRow(getString(R.string.overlay_reminders),
+                    reminders == 0 ? getString(R.string.reminders_empty) : String.valueOf(reminders),
+                    v -> startActivity(new Intent(this, RemindersActivity.class)));
+            // The opt-in sources: all off until the owner picks them.
+            addToggle(R.string.overlay_warn,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_WARN),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_WARN, on));
+            addToggle(R.string.overlay_quake,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_QUAKE),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_QUAKE, on));
+            addToggle(R.string.overlay_air,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_AIR),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_AIR, on));
+            addToggle(R.string.overlay_rain,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_RAIN),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_RAIN, on));
+            addToggle(R.string.overlay_news,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_NEWS),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_NEWS, on));
+            addToggle(R.string.overlay_fx,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_FX),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_FX, on));
+            addToggle(R.string.overlay_holiday,
+                    () -> Prefs.infoSource(this, Prefs.KEY_INFO_HOLIDAY),
+                    on -> Prefs.setInfoSource(this, Prefs.KEY_INFO_HOLIDAY, on));
+            if (Prefs.infoSource(this, Prefs.KEY_INFO_HOLIDAY)) {
+                addRow(getString(R.string.overlay_agenda_link),
+                        IcsFeed.mask(Prefs.agendaUrl(this)), v -> askAgendaLink(rowOf(v)));
+            }
+            addToggle(R.string.overlay_pause, () -> Prefs.paused(this),
+                    on -> Prefs.setPaused(this, on));
+            addToggle(R.string.overlay_quiet, () -> Prefs.quietOn(this), on -> {
+                if (on) Prefs.setQuietWindow(this, Prefs.quietFromHour(this),
+                        Prefs.quietToHour(this));
+                Prefs.setQuietOn(this, on);
+            });
+            if (Prefs.quietOn(this)) {
+                addRow(getString(R.string.overlay_quiet_from),
+                        String.format("%02d:00", Prefs.quietFromHour(this)),
+                        v -> change(Prefs.KEY_QUIET_FROM, 24, rowOf(v)));
+                addRow(getString(R.string.overlay_quiet_to),
+                        String.format("%02d:00", Prefs.quietToHour(this)),
+                        v -> change(Prefs.KEY_QUIET_TO, 24, rowOf(v)));
+            }
+        }
         if (!Settings.canDrawOverlays(this)) {
             addRow(getString(R.string.overlay_permission),
                     getString(R.string.overlay_permission_hint), v -> askPermission());
@@ -103,6 +179,53 @@ public class SettingsActivity extends Activity {
         Prefs.cycle(this, key, count);
         OverlayService.apply(this);
         rebuild(row);
+    }
+
+    private void addToggle(int nameRes, java.util.function.Supplier<Boolean> source,
+            java.util.function.Consumer<Boolean> sink) {
+        addRow(getString(nameRes), getString(source.get() ? R.string.on : R.string.off), v -> {
+            sink.accept(!source.get());
+            OverlayService.apply(this);
+            rebuild(rowOf(v));
+        });
+    }
+
+    /** The iCal link editor: paste an address, or clear it. Only the host ever shows on screen. */
+    private void askLink(int row) {
+        askLink(row, R.string.overlay_calendar_link, R.string.overlay_calendar_link_hint,
+                Prefs.icsUrl(this), url -> Prefs.setIcsUrl(this, url), "");
+    }
+
+    /** The same editor for the agenda feed; clearing restores the public holiday calendar. */
+    private void askAgendaLink(int row) {
+        askLink(row, R.string.overlay_agenda_link, R.string.overlay_agenda_link_hint,
+                Prefs.agendaUrl(this), url -> Prefs.setAgendaUrl(this, url),
+                Prefs.DEF_AGENDA_URL);
+    }
+
+    private void askLink(int row, int titleRes, int hintRes, String current,
+            java.util.function.Consumer<String> sink, String emptyValue) {
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setSingleLine(true);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        field.setText(current);
+        field.setHint(hintRes);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(titleRes)
+                .setMessage(hintRes)
+                .setView(field)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    sink.accept(field.getText().toString());
+                    OverlayService.apply(this);
+                    rebuild(row);
+                })
+                .setNegativeButton(R.string.off, (d, w) -> {
+                    sink.accept(emptyValue);
+                    OverlayService.apply(this);
+                    rebuild(row);
+                })
+                .show();
     }
 
     private void askPermission() {

@@ -119,6 +119,23 @@ final class TvPrograms {
         return rows;
     }
 
+    /**
+     * The cards one app publishes, across every row, in row order, at most `limit` - the contextual
+     * panel's source on Home. An empty list for a null package or an app that publishes nothing, so the
+     * panel can say so honestly instead of showing another app's content.
+     */
+    static List<Item> forPackage(List<Row> rows, String pkg, int limit) {
+        List<Item> out = new ArrayList<>();
+        if (pkg == null || limit <= 0) return out;
+        for (Row row : rows) {
+            for (Item it : row.items) {
+                if (pkg.equals(it.pkg)) out.add(it);
+                if (out.size() >= limit) return out;
+            }
+        }
+        return out;
+    }
+
     /** Every visible Watch Next row, unfiltered; filterWatchNext() applies the age and progress rules. */
     static List<Item> watchNext(ContentResolver cr) {
         List<Item> out = new ArrayList<>();
