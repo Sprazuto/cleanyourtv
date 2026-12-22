@@ -343,28 +343,52 @@ public class InfoModeTest {
         long t = -1;
         for (long s = 1; s < 120 * 60; s += 2) {
             long at = dayStart + s * 1_000L;
-            if (InfoMode.glanceWindowIndex("air".hashCode(), dayStart, at) >= 0) { t = at; break; }
+            if (InfoMode.glanceWindowIndex("air".hashCode(), dayStart, at,
+                    InfoMode.GLANCE_GAP_MIN_MS, InfoMode.GLANCE_GAP_SPAN_MS) >= 0) { t = at; break; }
         }
         assertTrue("no glance window found in the first two hours", t > 0);
         // Inside a window: a flash, keyed by source+value+window so it shows once and leaves.
         InfoMode.Display in = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t, zone);
+                "air", "air", false, t, zone, null);
         assertNotNull(in);
         assertFalse(in.sticky);
         InfoMode.Display again = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t + 1_000L, zone);
+                "air", "air", false, t + 1_000L, zone, null);
         assertEquals(in.key, again.key);
         // A new reading is a new flash, even in the same window.
         InfoMode.Display changed = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 88",
-                "air", "air", false, t + 1_000L, zone);
+                "air", "air", false, t + 1_000L, zone, null);
         assertNotEquals(in.key, changed.key);
         // Outside every window: nothing, which is what keeps the pill quiet all day.
         assertEquals(null, InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone));
-        // An important reading ignores the windows and stays pinned.
+                "air", "air", false, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone, null));
+        // An urgent reading shows in a much tighter window but still leaves (never pinned).
         InfoMode.Display bad = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 160",
-                "air", "air", true, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone);
-        assertNotNull(bad);
-        assertTrue(bad.sticky);
+                "air", "air", true, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone, null);
+        boolean seenUrgent = bad != null || urgentAlwaysWithin(InfoMode.AIR, "AQI 160", zone,
+                dayStart, t + InfoMode.GLANCE_SHOW_MS + 1_000L);
+        assertTrue("an urgent reading must still show, just never pinned", seenUrgent);
+        if (bad != null) assertFalse("nothing is pinned any more", bad.sticky);
+        // The middle layer: a value that just changed flashes at once, windows or not.
+        InfoMode.Display now = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
+                "air", "air", false, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone,
+                "chg:air:AQI 97");
+        assertNotNull(now);
+        assertFalse(now.sticky);
+        assertEquals("chg:air:AQI 97", now.key);
+    }
+
+    /** Whether an urgent reading shows at some point in the next hour — it must, and never stick. */
+    private static boolean urgentAlwaysWithin(int kind, String text, ZoneId zone, long fromMs,
+            long untilMs) {
+        for (long t = fromMs; t < untilMs; t += 1_000L) {
+            InfoMode.Display d = InfoMode.ambient(kind, InfoMode.PRIO_AIR, text, "air", "air",
+                    true, t, zone, null);
+            if (d != null) {
+                assertFalse("nothing is pinned any more", d.sticky);
+                return true;
+            }
+        }
+        return false;
     }
 }

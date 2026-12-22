@@ -47,6 +47,15 @@ final class OverlayClockView extends View {
      * sentence: a fragment the reader cannot finish is worse than a wide pill.
      */
     private static final int NOTIFY_CLIP_COMPACT = 60;
+    /**
+     * How much the overlay brightens while an info block is showing (fraction of full alpha).
+     * The owner picks an opacity that keeps the clock out of the way, which is also too faint
+     * to read a headline through; a short flash lifts it a little so the text is legible
+     * without making the pill a permanent slab. 0.15 ≈ two steps up the settings' ladder.
+     */
+    private static final float INFO_ALPHA_BOOST = 0.15f;
+    /** Speed the boost fades in and out — fast enough to be there with the widen, no flash. */
+    private static final float INFO_ALPHA_RATE = 8f;
 
     private final TextPaint paint =
             new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -72,6 +81,11 @@ final class OverlayClockView extends View {
     private float pillH = -1f;
     private float pillHV;
     private long lastFrameMs;
+    /** 0..1: how far the info-flash opacity boost is engaged; eased toward its target. */
+    private float boost;
+    /** The alpha the owner picked (1.0 = fully opaque), the ceiling a boost may not pass. */
+    private float baseAlpha = 1f;
+    private float appliedAlpha = -1f;
     /** Animator-duration scale cache: 0 under reduced motion means every change snaps. */
     private float animScale = 1f;
     private long animCheckedMs;
@@ -211,6 +225,21 @@ final class OverlayClockView extends View {
         float collapsedH = sz + padY * 2f;
 
         List<Seg> segs = layout(displays, maxPillW() - collapsedW);
+        // The opacity lift follows a FLASH, not the ambient rows: a transient item needs to be
+        // read inside its ~10 seconds, while the sticky ones (weather, a warning that is still
+        // fresh) are allowed to sit at the opacity the owner chose.
+        boolean flashing = false;
+        for (int i = 0; i < segs.size(); i++) {
+            if (!segs.get(i).d.sticky) { flashing = true; break; }
+        }
+        float boostTarget = flashing ? 1f : 0f;
+        if (dt > 0f) {
+            boost += (boostTarget - boost) * Math.min(1f, INFO_ALPHA_RATE * dt);
+            if (Math.abs(boostTarget - boost) < 0.01f) boost = boostTarget;
+        } else {
+            boost = boostTarget;
+        }
+        applyAlpha();
         float infoW = 0f;
         boolean tall = false;
         if (!segs.isEmpty()) {
@@ -549,37 +578,41 @@ final class OverlayClockView extends View {
                 String text = InfoMode.compact(r.source, r.text);
                 switch (r.source) {
                     case "warn":
-                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_WARN))
-                            x.add(new InfoMode.Display(InfoMode.WARN, InfoMode.PRIO_WARN,
-                                    text, "warn", null, true));
+                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_WARN)) {
+                            add(x, InfoMode.ambient(InfoMode.WARN, InfoMode.PRIO_WARN, text,
+                                    "warn", "warn:" + r.key, isUrgent(r, nowMs), nowMs, zone,
+                                    changed(ctx, "warn", text)));
+                        }
                         break;
                     case "quake":
-                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_QUAKE))
-                            x.add(new InfoMode.Display(InfoMode.QUAKE, InfoMode.PRIO_QUAKE,
-                                    text, "quake", null, true));
+                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_QUAKE)) {
+                            add(x, InfoMode.ambient(InfoMode.QUAKE, InfoMode.PRIO_QUAKE, text,
+                                    "quake", "quake:" + r.key, isUrgent(r, nowMs), nowMs, zone,
+                                    changed(ctx, "quake", text)));
+                        }
                         break;
                     case "air":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_AIR))
                             add(x, InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, text,
-                                    "air", "air", InfoMode.airIsImportant(text), nowMs, zone));
+                                    "air", "air", InfoMode.airIsImportant(text), nowMs, zone,
+                                    changed(ctx, "air", text)));
                         break;
                     case "rain":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_RAIN))
                             add(x, InfoMode.ambient(InfoMode.RAIN, InfoMode.PRIO_RAIN, text,
-                                    "rain", "rain", InfoMode.rainIsImportant(text), nowMs, zone));
+                                    "rain", "rain", InfoMode.rainIsImportant(text), nowMs, zone,
+                                    changed(ctx, "rain", text)));
                         break;
                     case "fx":
-                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_FX)) {
-                            // The rate is not important in itself, but a NEW rate is news: the
-                            // value is part of the flash key, so a change flashes once.
+                        if (Prefs.infoSource(ctx, Prefs.KEY_INFO_FX))
                             add(x, InfoMode.ambient(InfoMode.FX, InfoMode.PRIO_FX, text,
-                                    "fx", "fx", false, nowMs, zone));
-                        }
+                                    "fx", "fx", false, nowMs, zone, changed(ctx, "fx", text)));
                         break;
                     case "news":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_NEWS))
-                            x.add(new InfoMode.Display(InfoMode.NEWS, InfoMode.PRIO_NEWS,
-                                    text, "news", r.key, false));
+                            add(x, InfoMode.ambient(InfoMode.NEWS, InfoMode.PRIO_NEWS, text,
+                                    "news", "news", false, nowMs, zone,
+                                    changed(ctx, "news", text)));
                         break;
                     default:
                         break;
@@ -600,7 +633,58 @@ final class OverlayClockView extends View {
         if (d != null) list.add(d);
     }
 
-    /** Whether this display state carries an icon to draw. */
+    /**
+     * The second layer: a reading that has just changed is news, so it flashes immediately
+     * instead of waiting for the next glance window. Returns a one-shot flash key the first
+     * time a new value is seen, or null when the value is what we already had (the caller then
+     * falls back to the sparse window). The last value is persisted, so a restart does not
+     * re-announce the same reading.
+     */
+    private static String changed(Context ctx, String source, String text) {
+        android.content.SharedPreferences p =
+                ctx.getSharedPreferences("info_seen", Context.MODE_PRIVATE);
+        String key = "seen_" + source;
+        String seen = p.getString(key, null);
+        if (text.equals(seen)) return null;
+        p.edit().putString(key, text).apply();
+        return "chg:" + source + ":" + text;
+    }
+
+    private static final long PIN_WARN_MS = 15 * 60_000L;
+    private static final long PIN_QUAKE_MS = 15 * 60_000L;
+
+    /**
+     * Whether a provider row is still inside its short pin window: a fresh warning or quake is
+     * urgent enough to hold the pill, anything older is only worth the occasional glance. The
+     * row itself stays valid for hours; pinning it that long turns a TV into a noticeboard.
+     */
+    private static boolean isUrgent(GlanceInfo.Row r, long nowMs) {
+        if (r.startMs <= 0 || nowMs < r.startMs) return false;
+        long pin = "quake".equals(r.source) ? PIN_QUAKE_MS : PIN_WARN_MS;
+        return nowMs - r.startMs < pin;
+    }
+
+    /**
+     * The overlay's alpha is owned by the settings (OverlayService pushes it on start and on
+     * every change) and lifted a little while an info block is on screen, so a flash is easier
+     * to read than the resting clock without making the resting clock louder.
+     */
+    @Override
+    public void setAlpha(float alpha) {
+        baseAlpha = Math.max(0f, Math.min(1f, alpha));
+        appliedAlpha = Math.min(1f, baseAlpha + INFO_ALPHA_BOOST * boost);
+        super.setAlpha(appliedAlpha);
+    }
+
+    /** Applies base alpha plus the eased info boost, only when the value actually moves. */
+    private void applyAlpha() {
+        float a = Math.min(1f, baseAlpha + INFO_ALPHA_BOOST * boost);
+        if (appliedAlpha < 0f || Math.abs(a - appliedAlpha) > 0.002f) {
+            appliedAlpha = a;
+            super.setAlpha(a);
+        }
+    }
+
     private static boolean hasIcon(InfoMode.Display d) {
         return d.kind != InfoMode.WEATHER || PillIcons.isWeather(d.icon);
     }

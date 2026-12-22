@@ -201,6 +201,12 @@ final class InfoMode {
     /** Sparse glance: a ~10-second window every random 45–90 minutes, per item and day. */
     static final long GLANCE_GAP_MIN_MS = 45 * 60_000L;
     static final long GLANCE_GAP_SPAN_MS = 45 * 60_000L;
+    /**
+     * An urgent reading (a BMKG warning that is minutes old, a quake, unhealthy air, a likely
+     * rain) shows more often — a ~10-second window every 8–15 minutes — but still leaves.
+     */
+    static final long GLANCE_GAP_URGENT_MIN_MS = 8 * 60_000L;
+    static final long GLANCE_GAP_URGENT_SPAN_MS = 7 * 60_000L;
     static final long GLANCE_SHOW_MS = 10_000L;
     /** Air quality above this ("Sedang" ends at 100) is worth pinning to the pill. */
     static final int AIR_UNHEALTHY_MAX = 100;
@@ -214,19 +220,20 @@ final class InfoMode {
      * GLANCE_GAP_MIN_MS apart — no bursts.
      */
     static boolean inGlanceWindow(long seed, long dayStartMs, long nowMs) {
-        return glanceWindowIndex(seed, dayStartMs, nowMs) >= 0;
+        return glanceWindowIndex(seed, dayStartMs, nowMs, GLANCE_GAP_MIN_MS, GLANCE_GAP_SPAN_MS)
+                >= 0;
     }
 
     /**
-     * Which of the day's sparse glance windows {@code nowMs} sits in, or -1 outside all of
-     * them. The index lets a caller key a flash per window: the same reading flashes once in
-     * every window instead of holding the pill for the whole day.
+     * Which of the day's glance windows {@code nowMs} sits in, or -1 outside all of them. The
+     * index lets a caller key a flash per window: the same reading flashes once in every window
+     * instead of holding the pill.
      */
-    static int glanceWindowIndex(long seed, long dayStartMs, long nowMs) {
+    static int glanceWindowIndex(long seed, long dayStartMs, long nowMs, long gapMin,
+            long gapSpan) {
         long t = dayStartMs;
         for (int i = 0; ; i++) {
-            t += GLANCE_GAP_MIN_MS + Math.floorMod(mix64(seed ^ dayStartMs ^ i),
-                    GLANCE_GAP_SPAN_MS);
+            t += gapMin + Math.floorMod(mix64(seed ^ dayStartMs ^ i), gapSpan);
             if (nowMs < t) return -1;
             if (nowMs < t + GLANCE_SHOW_MS) return i;
             t += GLANCE_SHOW_MS;
@@ -234,19 +241,23 @@ final class InfoMode {
     }
 
     /**
-     * An ambient reading (air quality, rain, exchange rate) that is not worth pinning: it
-     * flashes once inside each sparse random glance window, and once more whenever the value
-     * itself changes — the reading is part of the flash key, so a new number is a new flash.
-     * A reading that matters (unhealthy air, a likely rain) comes back sticky instead and stays
-     * on screen until it stops mattering.
+     * An ambient reading (air quality, rain, fx, warning, quake, news).
+     *
+     * Three layers, in this order: a reading that has just changed flashes at once (that is the
+     * "new information" worth interrupting for), an urgent reading gets its own frequent glance
+     * window, and everything else waits for the day's sparse window. Nothing is pinned: the
+     * owner asked for every reading to show for ~10 seconds and go away, never to sit on screen.
      */
     static Display ambient(int kind, int priority, String text, String icon, String source,
-            boolean important, long nowMs, ZoneId zone) {
+            boolean urgent, long nowMs, ZoneId zone, String changeKey) {
         if (text == null || text.isEmpty()) return null;
-        if (important) return new Display(kind, priority, text, icon, null, true);
-        int win = glanceWindowIndex(source.hashCode(), dayStartMs(nowMs, zone), nowMs);
+        if (changeKey != null) return new Display(kind, priority, text, icon, changeKey, false);
+        long gap = urgent ? GLANCE_GAP_URGENT_MIN_MS : GLANCE_GAP_MIN_MS;
+        long span = urgent ? GLANCE_GAP_URGENT_SPAN_MS : GLANCE_GAP_SPAN_MS;
+        int win = glanceWindowIndex(source.hashCode(), dayStartMs(nowMs, zone), nowMs, gap, span);
         if (win < 0) return null;
-        return new Display(kind, priority, text, icon, source + ":" + text + ":" + win, false);
+        String tag = urgent ? ":!" : ":";
+        return new Display(kind, priority, text, icon, source + tag + text + ":" + win, false);
     }
 
     /** The first whole number in a text ("AQI 97" → 97, "Hujan 43%" → 43), or -1. */
