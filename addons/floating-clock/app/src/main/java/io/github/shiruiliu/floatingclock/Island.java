@@ -21,9 +21,11 @@ import java.util.Set;
  *   countdown of the last COUNT_MS before azan/reminder) each hold a segment for as long as
  *   they exist — several may sit side by side.
  * - transient displays (a new notification, a calendar event glancing in, a Wi-Fi or
- *   storage change, an approach beat) flash a segment once per new key for at least
- *   HOLD_MS — counted from the end of the widen animation, so the text is actually
- *   readable — then let it go; a key that leaves and returns counts as new once more.
+ *   storage change, an approach beat) flash a segment once per new key for at least ten
+ *   seconds — counted from the end of the widen animation, so the text is actually
+ *   readable — and longer when the reading matters or the text is long (see
+ *   {@link InfoMode#dwellMs}); then let it go. A key that leaves and returns counts as new
+ *   once more.
  *
  * Anti-clutter rules: the first snapshot after (re)start seeds keys without flashing; at most
  * MAX_SHOWN transient segments show at once, extras queue to MAX_QUEUE and promote in turn;
@@ -35,24 +37,28 @@ final class Island {
 
     /** The widen animation's settle time: a flash's readable dwell starts after it. */
     static final long ENTER_MS = 400L;
-    /** The least a transient segment stays readable, after the enter animation. */
-    static final long HOLD_MS = 10_000L;
-    /** Each extra character buys a little more dwell — longer news gets longer to read. */
-    static final long HOLD_PER_CHAR_MS = 80L;
-    /** ...but never past this, so one item cannot hog the pill. */
-    static final long HOLD_MAX_MS = 20_000L;
+    /**
+     * The dwell a flash earns is the tier's own floor plus reading time for its text — see
+     * {@link InfoMode#dwellMs}. Ten seconds is the floor every flash gets, not the only length:
+     * an important reading gets 16 s, an urgent one 26 s, and a long headline up to 42 s.
+     */
+    static long holdMs(String text, int tier) {
+        return InfoMode.dwellMs(text, tier);
+    }
+
+    /** The dwell a routine reading earns; kept for callers that carry no tier. */
+    static long holdMs(String text) {
+        return holdMs(text, InfoMode.TIER_AMBIENT);
+    }
+
     /** The most transient segments shown side by side; the rest queue. */
     static final int MAX_SHOWN = 3;
     /** The most transients remembered while the island is busy; extras are dropped. */
     static final int MAX_QUEUE = 4;
     /** Hard cap on segments drawn, lowest priority dropped first. */
     static final int MAX_SEGMENTS = 6;
-
-    /** The dwell a flash earns: the 10 s floor, scaled by text length, capped. */
-    static long holdMs(String text) {
-        int len = text == null ? 0 : text.length();
-        return Math.min(HOLD_MAX_MS, HOLD_MS + HOLD_PER_CHAR_MS * len);
-    }
+    /** The ceiling on any one dwell: past this, a reading would hog the pill. */
+    static final long HOLD_MAX_MS = InfoMode.GLANCE_SHOW_LONG_MS;
 
     /** A transient holding a segment until a moment in ms; its display may refresh in place. */
     private static final class Flash {
@@ -82,6 +88,8 @@ final class Island {
         List<InfoMode.Display> fresh = new ArrayList<>();
         Map<Integer, Set<String>> now = new HashMap<>();
         Set<String> stickyFacts = new HashSet<>();
+        InfoMode.Display urgentFirst = null;
+        int urgentTier = Integer.MIN_VALUE;
         for (InfoMode.Display d : candidates) {
             if (d.kind == InfoMode.AZAN) {
                 azan = d;
@@ -110,13 +118,36 @@ final class Island {
             }
             if (stale != null) { queue.remove(stale); queue.offer(d); }
             Set<String> was = present.get(d.kind);
-            if (was == null || !was.contains(d.key)) fresh.add(d);
+            if (was == null || !was.contains(d.key)) {
+                if (d.tier > urgentTier) {
+                    // Urgent news outranks the pile: it takes the next slot instead of
+                    // waiting behind routine readings already queued.
+                    urgentTier = d.tier;
+                    urgentFirst = d;
+                }
+                fresh.add(d);
+            }
         }
         present.clear();
         present.putAll(now);
         if (seeded) {
+            List<InfoMode.Display> arriving = new ArrayList<>(fresh.size());
+            if (urgentFirst != null) arriving.add(urgentFirst);
             for (InfoMode.Display d : fresh) {
-                if (queue.size() < MAX_QUEUE) queue.offer(d);
+                if (d != urgentFirst) arriving.add(d);
+            }
+            for (InfoMode.Display d : arriving) {
+                if (queue.size() >= MAX_QUEUE) {
+                    // Make room by dropping the least important queued reading, so a fresh
+                    // urgent warning is never lost to a routine one that was there first.
+                    InfoMode.Display drop = null;
+                    for (InfoMode.Display q : queue) {
+                        if (drop == null || q.tier <= drop.tier) drop = q;
+                    }
+                    if (drop != null && drop.tier < d.tier) queue.remove(drop);
+                    else if (drop != null) continue;
+                }
+                queue.offer(d);
             }
         }
         seeded = true;
@@ -145,7 +176,7 @@ final class Island {
                 }
             }
             if (d == null) break;
-            flashes.put(d.key, new Flash(d, nowMs + ENTER_MS + holdMs(d.text)));
+            flashes.put(d.key, new Flash(d, nowMs + ENTER_MS + holdMs(d.text, d.tier)));
             liveKinds.add(d.kind);
         }
         for (Flash f : flashes.values()) out.add(f.d);

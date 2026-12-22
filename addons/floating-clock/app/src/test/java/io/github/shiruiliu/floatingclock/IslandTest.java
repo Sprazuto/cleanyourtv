@@ -246,22 +246,37 @@ public class IslandTest {
         long shown = T0 + 1000;
         assertTrue(has(island.update(shown, list(n)), n));
         // Still up just before the dwell floor ends — measured after the enter animation.
-        assertTrue(has(island.update(shown + Island.ENTER_MS + Island.HOLD_MS - 1,
+        long floor = InfoMode.GLANCE_SHOW_MS;
+        assertTrue(has(island.update(shown + Island.ENTER_MS + floor - 1,
                 new ArrayList<>()), n));
         // Gone once its own dwell elapses — the same tick never resets it.
-        assertFalse(has(island.update(shown + Island.ENTER_MS + Island.HOLD_MS + 5_000,
+        assertFalse(has(island.update(shown + Island.ENTER_MS + floor + 5_000,
                 list(n)), n));
-        assertFalse(has(island.update(shown + Island.ENTER_MS + Island.HOLD_MS + 60_000,
+        assertFalse(has(island.update(shown + Island.ENTER_MS + floor + 60_000,
                 list(n)), n));
     }
 
     @Test
-    public void dwellScalesWithTextAndIsBounded() {
-        assertEquals(Island.HOLD_MS, Island.holdMs(""));
-        assertTrue(Island.holdMs("a notification with a fairly long body to read aloud")
-                > Island.HOLD_MS);
-        assertTrue(Island.holdMs(new String(new char[500]).replace('\0', 'x'))
-                <= Island.HOLD_MAX_MS);
+    public void dwellFollowsTheGoldenLadderAndTenSecondsIsOnlyTheFloor() {
+        // Ten seconds is the least any reading gets — not the length every reading gets.
+        assertEquals(InfoMode.GLANCE_SHOW_MS, Island.holdMs("", InfoMode.TIER_AMBIENT));
+        assertEquals(InfoMode.GLANCE_SHOW_IMPORTANT_MS,
+                Island.holdMs("", InfoMode.TIER_IMPORTANT));
+        assertEquals(InfoMode.GLANCE_SHOW_URGENT_MS, Island.holdMs("", InfoMode.TIER_URGENT));
+        // The steps really are the golden ratio, rounded to whole seconds.
+        double step1 = (double) InfoMode.GLANCE_SHOW_IMPORTANT_MS / InfoMode.GLANCE_SHOW_MS;
+        double step2 = (double) InfoMode.GLANCE_SHOW_URGENT_MS / InfoMode.GLANCE_SHOW_IMPORTANT_MS;
+        assertEquals(InfoMode.PHI, step1, 0.02);
+        assertEquals(InfoMode.PHI, step2, 0.02);
+        // Text buys more time on top, and the cap is the long reading's ceiling.
+        assertTrue(Island.holdMs("a notification with a fairly long body to read aloud",
+                InfoMode.TIER_AMBIENT) > InfoMode.GLANCE_SHOW_MS);
+        assertEquals(InfoMode.GLANCE_SHOW_LONG_MS,
+                Island.holdMs(new String(new char[500]).replace('\0', 'x'), InfoMode.TIER_URGENT));
+        // An urgent reading of the same text always outlasts a routine one.
+        String text = "Peringatan dini cuaca";
+        assertTrue(Island.holdMs(text, InfoMode.TIER_URGENT)
+                > Island.holdMs(text, InfoMode.TIER_AMBIENT));
     }
 
     @Test

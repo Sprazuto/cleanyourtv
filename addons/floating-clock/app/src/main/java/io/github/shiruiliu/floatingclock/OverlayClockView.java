@@ -580,38 +580,39 @@ final class OverlayClockView extends View {
                     case "warn":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_WARN)) {
                             add(x, InfoMode.ambient(InfoMode.WARN, InfoMode.PRIO_WARN, text,
-                                    "warn", "warn:" + r.key, isUrgent(r, nowMs), nowMs, zone,
-                                    changed(ctx, "warn", text)));
+                                    "warn", "warn:" + r.key, tierOf("warn", r, text, nowMs), nowMs,
+                                    zone, changed(ctx, "warn", text)));
                         }
                         break;
                     case "quake":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_QUAKE)) {
                             add(x, InfoMode.ambient(InfoMode.QUAKE, InfoMode.PRIO_QUAKE, text,
-                                    "quake", "quake:" + r.key, isUrgent(r, nowMs), nowMs, zone,
-                                    changed(ctx, "quake", text)));
+                                    "quake", "quake:" + r.key, tierOf("quake", r, text, nowMs),
+                                    nowMs, zone, changed(ctx, "quake", text)));
                         }
                         break;
                     case "air":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_AIR))
                             add(x, InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, text,
-                                    "air", "air", InfoMode.airIsImportant(text), nowMs, zone,
+                                    "air", "air", InfoMode.airTier(text), nowMs, zone,
                                     changed(ctx, "air", text)));
                         break;
                     case "rain":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_RAIN))
                             add(x, InfoMode.ambient(InfoMode.RAIN, InfoMode.PRIO_RAIN, text,
-                                    "rain", "rain", InfoMode.rainIsImportant(text), nowMs, zone,
+                                    "rain", "rain", InfoMode.rainTier(text), nowMs, zone,
                                     changed(ctx, "rain", text)));
                         break;
                     case "fx":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_FX))
                             add(x, InfoMode.ambient(InfoMode.FX, InfoMode.PRIO_FX, text,
-                                    "fx", "fx", false, nowMs, zone, changed(ctx, "fx", text)));
+                                    "fx", "fx", InfoMode.TIER_AMBIENT, nowMs, zone,
+                                    changed(ctx, "fx", text)));
                         break;
                     case "news":
                         if (Prefs.infoSource(ctx, Prefs.KEY_INFO_NEWS))
                             add(x, InfoMode.ambient(InfoMode.NEWS, InfoMode.PRIO_NEWS, text,
-                                    "news", "news", false, nowMs, zone,
+                                    "news", "news", InfoMode.TIER_AMBIENT, nowMs, zone,
                                     changed(ctx, "news", text)));
                         break;
                     default:
@@ -650,18 +651,16 @@ final class OverlayClockView extends View {
         return "chg:" + source + ":" + text;
     }
 
-    private static final long PIN_WARN_MS = 15 * 60_000L;
-    private static final long PIN_QUAKE_MS = 15 * 60_000L;
+    private static final long PIN_WARN_MS = InfoMode.URGENT_AGE_MS;
+    private static final long PIN_QUAKE_MS = InfoMode.URGENT_AGE_MS;
 
     /**
-     * Whether a provider row is still inside its short pin window: a fresh warning or quake is
-     * urgent enough to hold the pill, anything older is only worth the occasional glance. The
-     * row itself stays valid for hours; pinning it that long turns a TV into a noticeboard.
+     * The tier a provider row earns from its age: a fresh warning or quake is urgent enough to
+     * come back every few minutes, one inside the hour important, anything older only a routine
+     * glance. Delegates so the overlay and the logic share one ladder.
      */
-    private static boolean isUrgent(GlanceInfo.Row r, long nowMs) {
-        if (r.startMs <= 0 || nowMs < r.startMs) return false;
-        long pin = "quake".equals(r.source) ? PIN_QUAKE_MS : PIN_WARN_MS;
-        return nowMs - r.startMs < pin;
+    private static int tierOf(String source, GlanceInfo.Row r, String text, long nowMs) {
+        return InfoMode.rowTier(r.startMs, nowMs);
     }
 
     /**

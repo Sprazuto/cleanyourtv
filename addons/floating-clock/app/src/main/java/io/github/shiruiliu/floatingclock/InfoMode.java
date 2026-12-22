@@ -98,18 +98,29 @@ final class InfoMode {
         final String key;
         /** Island mode only: stays expanded for as long as it exists (azan, countdowns, live). */
         final boolean sticky;
+        /**
+         * How much this reading matters (TIER_RELAXED … TIER_URGENT). It sets the dwell the
+         * island gives it and the cadence of its glance windows; a sticky segment ignores it.
+         */
+        final int tier;
 
         Display(int kind, int priority, String text, String icon) {
-            this(kind, priority, text, icon, null, false);
+            this(kind, priority, text, icon, null, false, TIER_AMBIENT);
         }
 
         Display(int kind, int priority, String text, String icon, String key, boolean sticky) {
+            this(kind, priority, text, icon, key, sticky, TIER_AMBIENT);
+        }
+
+        Display(int kind, int priority, String text, String icon, String key, boolean sticky,
+                int tier) {
             this.kind = kind;
             this.priority = priority;
             this.text = text;
             this.icon = icon;
             this.key = key;
             this.sticky = sticky;
+            this.tier = tier;
         }
     }
 
@@ -198,45 +209,107 @@ final class InfoMode {
         return String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60);
     }
 
-    /** Sparse glance: a ~10-second window every random 45–90 minutes, per item and day. */
-    static final long GLANCE_GAP_MIN_MS = 45 * 60_000L;
-    static final long GLANCE_GAP_SPAN_MS = 45 * 60_000L;
     /**
-     * An urgent reading (a BMKG warning that is minutes old, a quake, unhealthy air, a likely
-     * rain) shows more often — a ~10-second window every 8–15 minutes — but still leaves.
+     * The three tiers a reading can land in, and one more for the things that are merely
+     * nice to know (an agenda entry, a holiday). Each step up multiplies by the golden ratio
+     * PHI ≈ 1.618: the more a reading matters, the longer it stays up and the sooner it comes
+     * back — but nothing ever pins.
      */
-    static final long GLANCE_GAP_URGENT_MIN_MS = 8 * 60_000L;
-    static final long GLANCE_GAP_URGENT_SPAN_MS = 7 * 60_000L;
+    static final int TIER_RELAXED = -1;
+    static final int TIER_AMBIENT = 0;
+    static final int TIER_IMPORTANT = 1;
+    static final int TIER_URGENT = 2;
+    /** The golden ratio, the one number the tiers are built from. */
+    static final double PHI = 1.618;
+    /**
+     * The dwell a reading earns, in the same golden ladder: 10 s for a routine glance, 16 s
+     * when it matters, 26 s when it is urgent — and one more step for text that long (a news
+     * headline, a warning sentence), capped at 42 s. Ten seconds is the floor, not the rule.
+     */
     static final long GLANCE_SHOW_MS = 10_000L;
-    /** Air quality above this ("Sedang" ends at 100) is worth pinning to the pill. */
+    static final long GLANCE_SHOW_IMPORTANT_MS = 16_000L;
+    static final long GLANCE_SHOW_URGENT_MS = 26_000L;
+    static final long GLANCE_SHOW_LONG_MS = 42_000L;
+    /**
+     * How often a reading comes back, each tier a random span built on the golden ladder from
+     * a three-minute base — never a fixed beat. A source keeps its own seed, so two of them
+     * never arrive together.
+     */
+    static final long GLANCE_GAP_URGENT_MIN_MS = 150_000L;      // 2.5 min
+    static final long GLANCE_GAP_URGENT_SPAN_MS = 90_000L;      // + 0–1.5 → 2.5–4 min
+    static final long GLANCE_GAP_IMPORTANT_MIN_MS = 240_000L;   // 4 min
+    static final long GLANCE_GAP_IMPORTANT_SPAN_MS = 180_000L;  // + 0–3   → 4–7 min
+    static final long GLANCE_GAP_AMBIENT_MIN_MS = 390_000L;     // 6.5 min
+    static final long GLANCE_GAP_AMBIENT_SPAN_MS = 270_000L;    // + 0–4.5 → 6.5–11 min
+    static final long GLANCE_GAP_RELAXED_MIN_MS = 600_000L;     // 10 min
+    static final long GLANCE_GAP_RELAXED_SPAN_MS = 420_000L;    // + 0–7   → 10–17 min
+    /** Air quality above this ("Sedang" ends at 100) is urgent: unhealthy for a sensitive group. */
     static final int AIR_UNHEALTHY_MAX = 100;
-    /** A rain chance at or above this is worth pinning: the household plans around it. */
+    /** A rain chance at or above this is urgent: the household plans around it. */
     static final int RAIN_LIKELY_PCT = 50;
+    /** Below that but at or above this, the reading is worth the middle tier. */
+    static final int AIR_MID_MAX = 50;
+    static final int RAIN_MID_PCT = 30;
+    /** A warning or quake younger than this is urgent; younger than the second, important. */
+    static final long URGENT_AGE_MS = 15 * 60_000L;
+    static final long IMPORTANT_AGE_MS = 60 * 60_000L;
+    /** Each character of text buys a little more dwell on top of the tier's floor. */
+    static final long DWELL_PER_CHAR_MS = 80L;
+
+    /** The gap and dwell one tier earns: {gapMin, gapSpan, showMs}. */
+    static long[] glanceFor(int tier) {
+        if (tier >= TIER_URGENT) {
+            return new long[]{GLANCE_GAP_URGENT_MIN_MS, GLANCE_GAP_URGENT_SPAN_MS,
+                    GLANCE_SHOW_URGENT_MS};
+        }
+        if (tier == TIER_IMPORTANT) {
+            return new long[]{GLANCE_GAP_IMPORTANT_MIN_MS, GLANCE_GAP_IMPORTANT_SPAN_MS,
+                    GLANCE_SHOW_IMPORTANT_MS};
+        }
+        if (tier <= TIER_RELAXED) {
+            return new long[]{GLANCE_GAP_RELAXED_MIN_MS, GLANCE_GAP_RELAXED_SPAN_MS,
+                    GLANCE_SHOW_MS};
+        }
+        return new long[]{GLANCE_GAP_AMBIENT_MIN_MS, GLANCE_GAP_AMBIENT_SPAN_MS, GLANCE_SHOW_MS};
+    }
 
     /**
-     * Whether {@code nowMs} sits inside one of the day's sparse glance windows for an item:
-     * deterministic per (seed, day) so every frame of the same window agrees, restarts and
-     * process wakes change nothing, and consecutive windows are always at least
-     * GLANCE_GAP_MIN_MS apart — no bursts.
+     * How long a reading stays up: the tier's floor (10 s routine, 16 s important, 26 s urgent)
+     * plus time for its text, never past GLANCE_SHOW_LONG_MS. Ten seconds is the floor every
+     * reading gets, not the only length — and a headline earns the most room of all.
      */
-    static boolean inGlanceWindow(long seed, long dayStartMs, long nowMs) {
-        return glanceWindowIndex(seed, dayStartMs, nowMs, GLANCE_GAP_MIN_MS, GLANCE_GAP_SPAN_MS)
-                >= 0;
+    static long dwellMs(String text, int tier) {
+        long base = glanceFor(tier)[2];
+        int len = text == null ? 0 : text.length();
+        return Math.min(GLANCE_SHOW_LONG_MS, base + DWELL_PER_CHAR_MS * len);
+    }
+
+    /**
+     * Whether {@code nowMs} sits inside one of the day's glance windows for an item:
+     * deterministic per (seed, day) so every frame of the same window agrees, restarts and
+     * process wakes change nothing, and consecutive windows are always at least the tier's
+     * minimum gap apart — no bursts.
+     */
+    static boolean inGlanceWindow(long seed, long dayStartMs, long nowMs, int tier) {
+        long[] g = glanceFor(tier);
+        return glanceWindowIndex(seed, dayStartMs, nowMs, g[0], g[1], g[2]) >= 0;
     }
 
     /**
      * Which of the day's glance windows {@code nowMs} sits in, or -1 outside all of them. The
      * index lets a caller key a flash per window: the same reading flashes once in every window
-     * instead of holding the pill.
+     * instead of holding the pill. The gap is re-drawn from the seed for every window, so the
+     * cadence is random rather than a fixed beat, and a source's own seed keeps it apart from
+     * the others.
      */
     static int glanceWindowIndex(long seed, long dayStartMs, long nowMs, long gapMin,
-            long gapSpan) {
+            long gapSpan, long showMs) {
         long t = dayStartMs;
         for (int i = 0; ; i++) {
             t += gapMin + Math.floorMod(mix64(seed ^ dayStartMs ^ i), gapSpan);
             if (nowMs < t) return -1;
-            if (nowMs < t + GLANCE_SHOW_MS) return i;
-            t += GLANCE_SHOW_MS;
+            if (nowMs < t + showMs) return i;
+            t += showMs;
         }
     }
 
@@ -244,20 +317,23 @@ final class InfoMode {
      * An ambient reading (air quality, rain, fx, warning, quake, news).
      *
      * Three layers, in this order: a reading that has just changed flashes at once (that is the
-     * "new information" worth interrupting for), an urgent reading gets its own frequent glance
-     * window, and everything else waits for the day's sparse window. Nothing is pinned: the
-     * owner asked for every reading to show for ~10 seconds and go away, never to sit on screen.
+     * "new information" worth interrupting for), then the reading comes back inside the glance
+     * windows its {@code tier} earns — urgent every few minutes, routine every ten or so. Nothing
+     * is pinned: every reading shows for its dwell and leaves. The tier rides on the display so
+     * the caller can size its dwell, see {@link InfoMode#dwellMs}.
      */
     static Display ambient(int kind, int priority, String text, String icon, String source,
-            boolean urgent, long nowMs, ZoneId zone, String changeKey) {
+            int tier, long nowMs, ZoneId zone, String changeKey) {
         if (text == null || text.isEmpty()) return null;
-        if (changeKey != null) return new Display(kind, priority, text, icon, changeKey, false);
-        long gap = urgent ? GLANCE_GAP_URGENT_MIN_MS : GLANCE_GAP_MIN_MS;
-        long span = urgent ? GLANCE_GAP_URGENT_SPAN_MS : GLANCE_GAP_SPAN_MS;
-        int win = glanceWindowIndex(source.hashCode(), dayStartMs(nowMs, zone), nowMs, gap, span);
+        if (changeKey != null) {
+            return new Display(kind, priority, text, icon, changeKey, false, tier);
+        }
+        long[] g = glanceFor(tier);
+        int win = glanceWindowIndex(source.hashCode(), dayStartMs(nowMs, zone), nowMs,
+                g[0], g[1], g[2]);
         if (win < 0) return null;
-        String tag = urgent ? ":!" : ":";
-        return new Display(kind, priority, text, icon, source + tag + text + ":" + win, false);
+        return new Display(kind, priority, text, icon,
+                source + ":" + tier + ":" + text + ":" + win, false, tier);
     }
 
     /** The first whole number in a text ("AQI 97" → 97, "Hujan 43%" → 43), or -1. */
@@ -276,16 +352,50 @@ final class InfoMode {
         }
     }
 
-    /** Air quality worth pinning: above "Sedang", i.e. unhealthy for a sensitive group. */
+    /** Air quality worth the urgent treatment: above "Sedang", i.e. unhealthy for a sensitive group. */
     static boolean airIsImportant(String text) {
         int aqi = number(text);
         return aqi >= 0 && aqi > AIR_UNHEALTHY_MAX;
     }
 
-    /** Rain worth pinning: an even-or-better chance, so the household plans around it. */
+    /**
+     * The tier an air-quality reading lands in: above 100 it is urgent (a sensitive group must
+     * change its plans), 50–100 important, below that routine.
+     */
+    static int airTier(String text) {
+        int aqi = number(text);
+        if (aqi < 0) return TIER_AMBIENT;
+        if (aqi > AIR_UNHEALTHY_MAX) return TIER_URGENT;
+        if (aqi > AIR_MID_MAX) return TIER_IMPORTANT;
+        return TIER_AMBIENT;
+    }
+
+    /** Rain worth the urgent treatment: an even-or-better chance, so the household plans around it. */
     static boolean rainIsImportant(String text) {
         int pct = number(text);
         return pct >= RAIN_LIKELY_PCT;
+    }
+
+    /** Rain's tier: 50%+ urgent, 30–49% important, below that routine. */
+    static int rainTier(String text) {
+        int pct = number(text);
+        if (pct < 0) return TIER_AMBIENT;
+        if (pct >= RAIN_LIKELY_PCT) return TIER_URGENT;
+        if (pct >= RAIN_MID_PCT) return TIER_IMPORTANT;
+        return TIER_AMBIENT;
+    }
+
+    /**
+     * The tier a dated provider row (a warning, a quake) earns from its age: fresh news is
+     * urgent, an hour-old row important, anything older only a routine glance. The row stays
+     * valid for hours — treating it as urgent that long turns a TV into a noticeboard.
+     */
+    static int rowTier(long startMs, long nowMs) {
+        if (startMs <= 0 || nowMs < startMs) return TIER_AMBIENT;
+        long age = nowMs - startMs;
+        if (age < URGENT_AGE_MS) return TIER_URGENT;
+        if (age < IMPORTANT_AGE_MS) return TIER_IMPORTANT;
+        return TIER_AMBIENT;
     }
 
     private static long mix64(long z) {
@@ -314,10 +424,10 @@ final class InfoMode {
                         .equals(Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate())) {
             return null; // tomorrow's event is not today's
         }
-        if (!inGlanceWindow(startMs, dayStartMs(nowMs, zone), nowMs)) return null;
+        if (!inGlanceWindow(startMs, dayStartMs(nowMs, zone), nowMs, TIER_RELAXED)) return null;
         String text = nowMs < startMs ? Reminders.timeText(startMs, zone, hour24)
                 : Emoji.clip(title, 40);
-        return new Display(EVENT, PRIO_LATER, text, null, "ev:" + startMs, false);
+        return new Display(EVENT, PRIO_LATER, text, null, "ev:" + startMs, false, TIER_RELAXED);
     }
 
     /**
@@ -360,9 +470,9 @@ final class InfoMode {
     static Display holiday(String title, long startMs, long endMs, long nowMs, ZoneId zone) {
         long end = endMs > 0 ? endMs : startMs + 24 * 3_600_000L;
         if (nowMs < startMs || nowMs >= end) return null;
-        if (!inGlanceWindow(startMs, dayStartMs(nowMs, zone), nowMs)) return null;
+        if (!inGlanceWindow(startMs, dayStartMs(nowMs, zone), nowMs, TIER_RELAXED)) return null;
         return new Display(HOLIDAY, PRIO_LATER, Emoji.clip(title, 40), "holiday",
-                "hol:" + startMs, false);
+                "hol:" + startMs, false, TIER_RELAXED);
     }
 
     private static void add(List<Display> list, Display d) {

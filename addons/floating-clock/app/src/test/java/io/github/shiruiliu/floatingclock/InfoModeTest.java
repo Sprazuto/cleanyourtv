@@ -208,12 +208,16 @@ public class InfoModeTest {
         assertEquals(InfoMode.WEATHER, d.get(0).kind);
     }
 
-    /** First millisecond at/after {@code from} inside a glance window for the seed+day. */
-    private static long firstWindow(long seed, long dayStart, long from) {
+    /** First millisecond at/after {@code from} inside a glance window for the seed+day+tier. */
+    private static long firstWindow(long seed, long dayStart, long from, int tier) {
         for (long t = from; t < dayStart + 24 * 3_600_000L; t += 1_000) {
-            if (InfoMode.inGlanceWindow(seed, dayStart, t)) return t;
+            if (InfoMode.inGlanceWindow(seed, dayStart, t, tier)) return t;
         }
         return -1;
+    }
+
+    private static long firstWindow(long seed, long dayStart, long from) {
+        return firstWindow(seed, dayStart, from, InfoMode.TIER_AMBIENT);
     }
 
     @Test
@@ -224,16 +228,17 @@ public class InfoModeTest {
         int windows = 0;
         for (long t = firstWindow(seed, dayStart, dayStart); t >= 0 && windows < 10;
                 t = firstWindow(seed, dayStart, t + InfoMode.GLANCE_SHOW_MS)) {
-            // The window is ~GLANCE_SHOW_MS wide (t may be up to a second inside it).
+            // The window is GLANCE_SHOW_MS wide (t may be up to a second inside it).
             assertTrue(InfoMode.inGlanceWindow(seed, dayStart,
-                    t + InfoMode.GLANCE_SHOW_MS - 1_000));
+                    t + InfoMode.GLANCE_SHOW_MS - 1_000, InfoMode.TIER_AMBIENT));
             assertTrue(!InfoMode.inGlanceWindow(seed, dayStart,
-                    t + InfoMode.GLANCE_SHOW_MS + 1_000));
-            // The gap since the last window is a random 45–90 minutes.
+                    t + InfoMode.GLANCE_SHOW_MS + 1_000, InfoMode.TIER_AMBIENT));
+            // The gap since the last window is a random 6.5–11 minutes, never a fixed beat.
             if (prevEnd >= 0) {
-                assertTrue(t - prevEnd >= InfoMode.GLANCE_GAP_MIN_MS);
+                assertTrue(t - prevEnd >= InfoMode.GLANCE_GAP_AMBIENT_MIN_MS);
                 assertTrue(t - prevEnd
-                        < InfoMode.GLANCE_GAP_MIN_MS + InfoMode.GLANCE_GAP_SPAN_MS);
+                        < InfoMode.GLANCE_GAP_AMBIENT_MIN_MS
+                                + InfoMode.GLANCE_GAP_AMBIENT_SPAN_MS);
             }
             prevEnd = t + InfoMode.GLANCE_SHOW_MS;
             windows++;
@@ -242,11 +247,51 @@ public class InfoModeTest {
         // Deterministic: same moment, same answer — a wake or restart never adds a burst.
         long w = firstWindow(seed, dayStart, dayStart);
         for (long t = w; t < w + InfoMode.GLANCE_SHOW_MS; t += 1_000) {
-            assertTrue(InfoMode.inGlanceWindow(seed, dayStart, t));
+            assertTrue(InfoMode.inGlanceWindow(seed, dayStart, t, InfoMode.TIER_AMBIENT));
         }
         // A different seed shifts the windows.
         assertTrue(firstWindow(seed, dayStart, dayStart)
                 != firstWindow(seed + 1, dayStart, dayStart));
+    }
+
+    /**
+     * The cadence is random per window, not a metronome: two consecutive gaps in the same tier
+     * differ, and every tier's minimum is what it promises. A more important tier comes back
+     * sooner than a routine one.
+     */
+    @Test
+    public void glanceCadenceIsRandomAndTiersGetTighter() {
+        long dayStart = java.time.Instant.parse("2023-11-14T00:00:00Z").toEpochMilli();
+        long seed = 987L;
+        long show = InfoMode.GLANCE_SHOW_IMPORTANT_MS;
+        long prevEnd = -1;
+        long previousGap = -1;
+        int gaps = 0;
+        boolean vary = false;
+        for (long t = dayStart; t < dayStart + 6 * 3_600_000L; t += 1_000) {
+            if (!InfoMode.inGlanceWindow(seed, dayStart, t, InfoMode.TIER_IMPORTANT)) continue;
+            if (prevEnd >= 0) {
+                long gap = t - prevEnd;
+                // The sampled start can sit up to a second inside its window; allow that.
+                assertTrue("gap below the tier's floor: " + gap,
+                        gap >= InfoMode.GLANCE_GAP_IMPORTANT_MIN_MS - 1_000);
+                assertTrue("gap above the tier's ceiling: " + gap,
+                        gap < InfoMode.GLANCE_GAP_IMPORTANT_MIN_MS
+                                + InfoMode.GLANCE_GAP_IMPORTANT_SPAN_MS + 1_000);
+                if (previousGap > 0 && Math.abs(gap - previousGap) > 1_000) vary = true;
+                previousGap = gap;
+                gaps++;
+            }
+            prevEnd = t + show;
+            t = prevEnd;                      // step past this window, do not re-count it
+            if (gaps > 8) break;
+        }
+        assertTrue("expected several important-tier windows in six hours", gaps >= 3);
+        assertTrue("the interval must vary, not repeat every N minutes", vary);
+        // Urgent comes back sooner than important, which comes back sooner than routine.
+        assertTrue(InfoMode.GLANCE_GAP_URGENT_MIN_MS < InfoMode.GLANCE_GAP_IMPORTANT_MIN_MS);
+        assertTrue(InfoMode.GLANCE_GAP_IMPORTANT_MIN_MS < InfoMode.GLANCE_GAP_AMBIENT_MIN_MS);
+        assertTrue(InfoMode.GLANCE_GAP_AMBIENT_MIN_MS < InfoMode.GLANCE_GAP_RELAXED_MIN_MS);
     }
 
     @Test
@@ -255,7 +300,7 @@ public class InfoModeTest {
         long dayStart = java.time.Instant.parse("2023-11-14T00:00:00Z").toEpochMilli();
         long end = start + 12 * 60 * 60_000L;
         // In a window before the event: the clock time, transient.
-        long w = firstWindow(start, dayStart, dayStart);
+        long w = firstWindow(start, dayStart, dayStart, InfoMode.TIER_RELAXED);
         assertTrue(w >= 0);
         InfoMode.Display d = InfoMode.event("Meeting", start, end, w, UTC, true);
         assertEquals(InfoMode.EVENT, d.kind);
@@ -265,7 +310,7 @@ public class InfoModeTest {
         assertEquals(null, InfoMode.event("Meeting", start, end,
                 w + InfoMode.GLANCE_SHOW_MS + 60_000, UTC, true));
         // A live event glances its title, again only inside a window.
-        long w2 = firstWindow(start, dayStart, start);
+        long w2 = firstWindow(start, dayStart, start, InfoMode.TIER_RELAXED);
         assertTrue(w2 < end);
         InfoMode.Display live = InfoMode.event("Meeting", start, end, w2, UTC, true);
         assertEquals("Meeting", live.text);
@@ -285,7 +330,7 @@ public class InfoModeTest {
         assertEquals(null, InfoMode.holiday("Libur", start, end,
                 start - 60_000, UTC));
         // During the day, inside a window: the title, transient.
-        long w = firstWindow(start, start, start);
+        long w = firstWindow(start, start, start, InfoMode.TIER_RELAXED);
         assertTrue(w >= 0);
         InfoMode.Display d = InfoMode.holiday("Libur", start, end, w, UTC);
         assertEquals(InfoMode.HOLIDAY, d.kind);
@@ -344,46 +389,70 @@ public class InfoModeTest {
         for (long s = 1; s < 120 * 60; s += 2) {
             long at = dayStart + s * 1_000L;
             if (InfoMode.glanceWindowIndex("air".hashCode(), dayStart, at,
-                    InfoMode.GLANCE_GAP_MIN_MS, InfoMode.GLANCE_GAP_SPAN_MS) >= 0) { t = at; break; }
+                    InfoMode.GLANCE_GAP_AMBIENT_MIN_MS, InfoMode.GLANCE_GAP_AMBIENT_SPAN_MS,
+                    InfoMode.GLANCE_SHOW_MS) >= 0) { t = at; break; }
         }
         assertTrue("no glance window found in the first two hours", t > 0);
         // Inside a window: a flash, keyed by source+value+window so it shows once and leaves.
         InfoMode.Display in = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t, zone, null);
+                "air", "air", InfoMode.TIER_AMBIENT, t, zone, null);
         assertNotNull(in);
         assertFalse(in.sticky);
         InfoMode.Display again = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t + 1_000L, zone, null);
+                "air", "air", InfoMode.TIER_AMBIENT, t + 1_000L, zone, null);
         assertEquals(in.key, again.key);
         // A new reading is a new flash, even in the same window.
         InfoMode.Display changed = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 88",
-                "air", "air", false, t + 1_000L, zone, null);
+                "air", "air", InfoMode.TIER_AMBIENT, t + 1_000L, zone, null);
         assertNotEquals(in.key, changed.key);
-        // Outside every window: nothing, which is what keeps the pill quiet all day.
+        // Outside every window: nothing, which is what keeps the pill quiet most of the time.
         assertEquals(null, InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone, null));
+                "air", "air", InfoMode.TIER_AMBIENT, t + InfoMode.GLANCE_SHOW_MS + 1_000L,
+                zone, null));
         // An urgent reading shows in a much tighter window but still leaves (never pinned).
         InfoMode.Display bad = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 160",
-                "air", "air", true, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone, null);
+                "air", "air", InfoMode.TIER_URGENT, t + InfoMode.GLANCE_SHOW_MS + 1_000L,
+                zone, null);
         boolean seenUrgent = bad != null || urgentAlwaysWithin(InfoMode.AIR, "AQI 160", zone,
-                dayStart, t + InfoMode.GLANCE_SHOW_MS + 1_000L);
+                dayStart, t + 10 * 60_000L);
         assertTrue("an urgent reading must still show, just never pinned", seenUrgent);
         if (bad != null) assertFalse("nothing is pinned any more", bad.sticky);
         // The middle layer: a value that just changed flashes at once, windows or not.
         InfoMode.Display now = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 97",
-                "air", "air", false, t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone,
-                "chg:air:AQI 97");
+                "air", "air", InfoMode.TIER_AMBIENT,
+                t + InfoMode.GLANCE_SHOW_MS + 1_000L, zone, "chg:air:AQI 97");
         assertNotNull(now);
         assertFalse(now.sticky);
         assertEquals("chg:air:AQI 97", now.key);
     }
 
-    /** Whether an urgent reading shows at some point in the next hour — it must, and never stick. */
+    @Test
+    public void tiersFollowTheReadingNotTheClock() {
+        long now = 1_700_000_000_000L;
+        // Air: above 100 urgent, 51–100 important, 50 and below routine.
+        assertEquals(InfoMode.TIER_URGENT, InfoMode.airTier("AQI 160"));
+        assertEquals(InfoMode.TIER_IMPORTANT, InfoMode.airTier("AQI 97"));
+        assertEquals(InfoMode.TIER_AMBIENT, InfoMode.airTier("AQI 42"));
+        // Rain: 50%+ urgent, 30–49% important, below that routine.
+        assertEquals(InfoMode.TIER_URGENT, InfoMode.rainTier("Hujan 75%"));
+        assertEquals(InfoMode.TIER_IMPORTANT, InfoMode.rainTier("Hujan 40%"));
+        assertEquals(InfoMode.TIER_AMBIENT, InfoMode.rainTier("Hujan 10%"));
+        assertEquals(InfoMode.TIER_URGENT, InfoMode.rowTier(now - 60_000L, now));
+        assertEquals(InfoMode.TIER_IMPORTANT, InfoMode.rowTier(now - 30 * 60_000L, now));
+        assertEquals(InfoMode.TIER_AMBIENT, InfoMode.rowTier(now - 6 * 3_600_000L, now));
+        assertEquals(InfoMode.TIER_AMBIENT, InfoMode.rowTier(0, now));
+        // The display carries its tier, so the island can size the dwell.
+        InfoMode.Display urgent = InfoMode.ambient(InfoMode.AIR, InfoMode.PRIO_AIR, "AQI 160",
+                "air", "air", InfoMode.TIER_URGENT, now, UTC, "chg:air:AQI 160");
+        assertEquals(InfoMode.TIER_URGENT, urgent.tier);
+    }
+
+    /** Whether an urgent reading shows at some point in the next stretch — it must, never sticking. */
     private static boolean urgentAlwaysWithin(int kind, String text, ZoneId zone, long fromMs,
             long untilMs) {
         for (long t = fromMs; t < untilMs; t += 1_000L) {
             InfoMode.Display d = InfoMode.ambient(kind, InfoMode.PRIO_AIR, text, "air", "air",
-                    true, t, zone, null);
+                    InfoMode.TIER_URGENT, t, zone, null);
             if (d != null) {
                 assertFalse("nothing is pinned any more", d.sticky);
                 return true;
