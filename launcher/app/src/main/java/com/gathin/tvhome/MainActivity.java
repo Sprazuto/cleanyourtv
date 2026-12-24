@@ -3143,7 +3143,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // The topline runs the chips sideways: each takes what its line needs.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(Math.round(10 * density));
+            lp.setMarginEnd(Math.round(6 * density));
             glanceStrip.addView(chip, lp);
         }
     }
@@ -3165,16 +3165,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         GradientDrawable oval = new GradientDrawable();
         oval.setShape(GradientDrawable.OVAL);
         oval.setColor(0x66FFFFFF);
-        int size = Math.round(6 * density);
+        int size = Math.round(5 * density);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(size, size);
-        dotLp.setMarginEnd(Math.round(5 * density));
+        dotLp.setMarginEnd(Math.round(4 * density));
         chip.addView(dot, dotLp);
         TextView label = new TextView(this);
         label.setText(text);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setTextColor(0xD9FFFFFF);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         label.setTypeface(UiFont.get(this, R.string.font_medium));
         chip.addView(label, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
