@@ -21,3 +21,6 @@ bench-results/
 *.aab
 launcher/hs_err_pid*.log
 launcher/replay_pid*.log
+
+# graphify: peta kode lokal (graphify-out/ dibangun ulang otomatis oleh hook)
+graphify-out/
